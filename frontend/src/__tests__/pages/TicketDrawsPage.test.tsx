@@ -1,0 +1,134 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { TicketDrawsPage } from '../../pages/TicketDrawsPage'
+import type { DrawTicket, TicketDraw } from '../../lib/draws'
+
+/* Pannello admin delle estrazioni: si verifica il giro completo che l'operatore
+   usa davvero — selezione dei biglietti, "togli dal gioco" in blocco,
+   estrazione e inserimento manuale. */
+
+const counts = { total: 2, inPlay: 2, drawn: 0, available: 2 }
+
+const draw: TicketDraw = {
+  id: 'd1',
+  name: 'Lotteria di Natale',
+  date: '2026-12-24T00:00:00.000Z',
+  isActive: true,
+  drawnTicketId: null,
+  drawnTicketCode: null,
+  drawnAt: null,
+  counts,
+  createdAt: '2026-12-01T00:00:00.000Z',
+}
+
+const ticket = (id: string, code: string): DrawTicket => ({
+  id,
+  code,
+  inPlay: true,
+  drawnAt: null,
+  createdAt: '2026-12-01T00:00:00.000Z',
+})
+
+const tickets = [ticket('t1', 'AB12'), ticket('t2', 'CD34')]
+
+/* Le mock accettano qualunque argomento (il tipo vero lo detta il modulo
+   reale, che qui è sostituito): così `toHaveBeenCalledWith` verifica gli
+   argomenti con cui la pagina chiama davvero le API. */
+type AnyAsync = (...args: unknown[]) => Promise<unknown>
+
+const fetchDraws = vi.fn<() => Promise<{ items: TicketDraw[] }>>(async () => ({ items: [draw] }))
+const fetchDrawTickets = vi.fn<AnyAsync>(async () => ({
+  items: tickets,
+  page: 1,
+  limit: 50,
+  filteredTotal: tickets.length,
+  totalPages: 1,
+  counts,
+}))
+const setDrawTicketsInPlay = vi.fn<AnyAsync>(async () => ({ updated: 2 }))
+const extractDrawTicket = vi.fn<AnyAsync>(async () => ({
+  item: { ...draw, drawnTicketCode: 'AB12' },
+  ticket: { id: 't1', code: 'AB12' },
+}))
+const addDrawTickets = vi.fn<AnyAsync>(async () => ({ created: 2, skipped: 0, total: 2 }))
+const updateDrawTicket = vi.fn<AnyAsync>(async () => ({ item: tickets[0]! }))
+const deleteDrawTicket = vi.fn<AnyAsync>(async () => null)
+const resetDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
+const createDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
+const updateDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
+const deleteDraw = vi.fn<AnyAsync>(async () => null)
+
+vi.mock('../../lib/draws', () => ({
+  fetchDraws: () => fetchDraws(),
+  fetchDrawTickets: (...args: unknown[]) => fetchDrawTickets(...args),
+  setDrawTicketsInPlay: (...args: unknown[]) => setDrawTicketsInPlay(...args),
+  extractDrawTicket: (...args: unknown[]) => extractDrawTicket(...args),
+  addDrawTickets: (...args: unknown[]) => addDrawTickets(...args),
+  updateDrawTicket: (...args: unknown[]) => updateDrawTicket(...args),
+  deleteDrawTicket: (...args: unknown[]) => deleteDrawTicket(...args),
+  resetDraw: (...args: unknown[]) => resetDraw(...args),
+  createDraw: (...args: unknown[]) => createDraw(...args),
+  updateDraw: (...args: unknown[]) => updateDraw(...args),
+  deleteDraw: (...args: unknown[]) => deleteDraw(...args),
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('TicketDrawsPage', () => {
+  it('carica l estrazione attiva e mostra i biglietti', async () => {
+    render(<TicketDrawsPage />)
+
+    /* Il nome compare sia nella lista a sinistra sia nel titolo della
+       sezione biglietti: entrambe le occorrenze sono volute. */
+    expect((await screen.findAllByText('Lotteria di Natale')).length).toBeGreaterThan(0)
+    expect(await screen.findByText('AB12')).toBeInTheDocument()
+    expect(screen.getByText('CD34')).toBeInTheDocument()
+    expect(fetchDraws).toHaveBeenCalledTimes(1)
+    expect(fetchDrawTickets).toHaveBeenCalledWith(
+      'd1',
+      expect.objectContaining({ search: '', filter: 'all', page: 1 }),
+    )
+  })
+
+  it('toglie dal gioco solo i biglietti selezionati', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.click(screen.getByLabelText('Seleziona AB12'))
+    fireEvent.click(screen.getByLabelText('Seleziona CD34'))
+    fireEvent.click(screen.getByRole('button', { name: 'Togli dal gioco' }))
+
+    await waitFor(() =>
+      expect(setDrawTicketsInPlay).toHaveBeenCalledWith('d1', ['t1', 't2'], false),
+    )
+  })
+
+  it('estrae il biglietto e mostra l ultimo estratto', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.click(screen.getByRole('button', { name: /Estrai biglietto/ }))
+
+    await waitFor(() => expect(extractDrawTicket).toHaveBeenCalledWith('d1'))
+    expect(await screen.findByText('AB12', { selector: 'strong' })).toBeInTheDocument()
+  })
+
+  it('invia i biglietti inseriti a mano', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.change(screen.getByLabelText(/Biglietti manuali/), {
+      target: { value: 'X1\nX2\n\n' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Aggiungi biglietti' }))
+
+    await waitFor(() => expect(addDrawTickets).toHaveBeenCalledWith('d1', ['X1', 'X2']))
+  })
+})

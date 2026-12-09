@@ -51,6 +51,7 @@ import { AliasRedirectPage } from './pages/AliasRedirectPage'
 import { SlideshowPage } from './pages/SlideshowPage'
 import { FramesPage } from './pages/FramesPage'
 import { AdvertisementsPage } from './pages/AdvertisementsPage'
+import { TicketDrawsPage } from './pages/TicketDrawsPage'
 import { BlogListPage } from './pages/BlogListPage'
 import { BlogPostPage } from './pages/BlogPostPage'
 import { BlogManagePage } from './pages/BlogManagePage'
@@ -200,6 +201,7 @@ export const router = createBrowserRouter([
       { path: 'user-roles', element: <UserRolesPage /> },
       { path: 'frames', element: <FramesPage /> },
       { path: 'advertisements', element: <AdvertisementsPage /> },
+      { path: 'draws', element: <TicketDrawsPage /> },
       { path: 'blog', element: <BlogManagePage /> },
       { path: 'blog/categories', element: <BlogCategoriesPage /> },
       { path: 'blog/new', element: <BlogPostEditPage /> },

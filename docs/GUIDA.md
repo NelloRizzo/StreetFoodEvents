@@ -110,6 +110,7 @@ Vede l'app dall'alto. È il ruolo che vede **tutti** gli eventi, anche quelli di
 - **Utenti e ruoli**: inviti, attivazione, assegnazione dei ruoli per evento e per stand.
 - **Sponsor**: sono una configurazione dell'evento, non un'entità a sé.
 - **Pubblicità e social**: advertisement trasversali e pubblicazione su Facebook/Instagram.
+- **Estrazioni**: lotterie trasversali (non legate a un evento) con l'elenco dei biglietti. L'estrazione **attiva** compare nella slideshow e il biglietto estratto viene rivelato lettera per lettera. Concorrono solo i biglietti **in gioco** e non ancora estratti; ognuno esce una volta sola, e "Azzera estrazione" li rimette tutti in gioco.
 - **Reset**: azzeramento completo di un evento (ordini, transazioni, liquidazioni, saldi). È un'operazione distruttiva e va confermata due volte.
 
 **Cosa non fa**: non approva le adesioni stand al posto dell'organizzatore, per la regola di cui sopra.

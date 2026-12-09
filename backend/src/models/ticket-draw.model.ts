@@ -1,0 +1,44 @@
+import { Schema, model, type InferSchemaType } from 'mongoose';
+
+const ticketDrawSchema = new Schema(
+    {
+        name: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 160
+        },
+        date: {
+            type: Date,
+            default: null
+        },
+        isActive: {
+            type: Boolean,
+            default: false
+        },
+        /* Snapshot dell'ultimo biglietto estratto: la slideshow pubblica non
+         * deve fare join sulla collezione dei biglietti (e non deve vedere
+         * l'elenco completo, che resta riservato all'admin). */
+        drawnTicketId: {
+            type: Schema.Types.ObjectId,
+            ref: 'DrawTicket',
+            default: null
+        },
+        drawnTicketCode: {
+            type: String,
+            trim: true,
+            default: null
+        },
+        drawnAt: {
+            type: Date,
+            default: null
+        }
+    },
+    {
+        timestamps: true,
+        versionKey: false
+    }
+);
+
+export type TicketDraw = InferSchemaType<typeof ticketDrawSchema>;
+export const TicketDrawModel = model('TicketDraw', ticketDrawSchema);

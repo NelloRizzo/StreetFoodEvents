@@ -1,0 +1,470 @@
+import type { Request, Response } from 'express';
+import { Types } from 'mongoose';
+
+import { DrawTicketModel } from '../models/draw-ticket.model';
+import { TicketDrawModel } from '../models/ticket-draw.model';
+
+const MAX_CODES_PER_REQUEST = 5000;
+const MAX_TICKETS_PAGE = 200;
+const DRAW_ATTEMPTS = 5;
+
+type DrawCounts = {
+    total: number;
+    inPlay: number;
+    drawn: number;
+    available: number;
+};
+
+const EMPTY_COUNTS: DrawCounts = { total: 0, inPlay: 0, drawn: 0, available: 0 };
+
+function isValidObjectId(value: string | undefined): value is string {
+    return value !== undefined && Types.ObjectId.isValid(value);
+}
+
+function escapeRegex(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeName(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const name = value.trim();
+    return name ? name : null;
+}
+
+/* Uppercase + trim: i biglietti sono stringhe maiuscole e numeri. Un codice
+ * vuoto o troppo lungo viene scartato, non troncato: troncare due biglietti
+ * diversi li fonderebbe in uno solo. */
+function normalizeCode(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const code = value.trim().toUpperCase();
+    if (!code || code.length > 64) return null;
+    return code;
+}
+
+function normalizeCodes(body: Record<string, unknown>): { codes: string[]; invalid: number } {
+    const raw = Array.isArray(body.codes) ? body.codes : [body.code];
+    const codes: string[] = [];
+    const seen = new Set<string>();
+    let invalid = 0;
+    for (const item of raw) {
+        if (codes.length >= MAX_CODES_PER_REQUEST) break;
+        const code = normalizeCode(item);
+        if (!code) {
+            /* Le righe vuote di un file di testo non sono errori: si ignorano
+             * senza sporcare il conteggio degli scartati. */
+            if (typeof item === 'string' && item.trim() === '') continue;
+            invalid += 1;
+            continue;
+        }
+        if (seen.has(code)) {
+            invalid += 1;
+            continue;
+        }
+        seen.add(code);
+        codes.push(code);
+    }
+    return { codes, invalid };
+}
+
+function parseDate(value: unknown): { ok: true; value: Date | null } | { ok: false } {
+    if (value === null || value === undefined || value === '') {
+        return { ok: true, value: null };
+    }
+    const date = value instanceof Date ? value : new Date(String(value));
+    if (Number.isNaN(date.getTime())) return { ok: false };
+    return { ok: true, value: date };
+}
+
+function toDrawResponse(draw: InstanceType<typeof TicketDrawModel>, counts: DrawCounts) {
+    return {
+        id: draw._id.toString(),
+        name: draw.name,
+        date: draw.date,
+        isActive: draw.isActive,
+        drawnTicketId: draw.drawnTicketId ? String(draw.drawnTicketId) : null,
+        drawnTicketCode: draw.drawnTicketCode,
+        drawnAt: draw.drawnAt,
+        counts,
+        createdAt: draw.createdAt
+    };
+}
+
+function toTicketResponse(ticket: InstanceType<typeof DrawTicketModel>) {
+    return {
+        id: ticket._id.toString(),
+        code: ticket.code,
+        inPlay: ticket.inPlay,
+        drawnAt: ticket.drawnAt,
+        createdAt: ticket.createdAt
+    };
+}
+
+async function getDrawCounts(drawId: Types.ObjectId): Promise<DrawCounts> {
+    const [counts] = await DrawTicketModel.aggregate<DrawCounts>([
+        { $match: { drawId } },
+        {
+            $group: {
+                _id: null,
+                total: { $sum: 1 },
+                inPlay: { $sum: { $cond: ['$inPlay', 1, 0] } },
+                drawn: { $sum: { $cond: [{ $ne: ['$drawnAt', null] }, 1, 0] } },
+                available: {
+                    $sum: {
+                        $cond: [{ $and: ['$inPlay', { $eq: ['$drawnAt', null] }] }, 1, 0]
+                    }
+                }
+            }
+        }
+    ]);
+    if (!counts) return { ...EMPTY_COUNTS };
+    return {
+        total: counts.total ?? 0,
+        inPlay: counts.inPlay ?? 0,
+        drawn: counts.drawn ?? 0,
+        available: counts.available ?? 0
+    };
+}
+
+async function findDrawOrRespond(drawId: string | undefined, res: Response) {
+    if (!isValidObjectId(drawId)) {
+        res.status(400).json({ message: 'Invalid draw id' });
+        return null;
+    }
+    const draw = await TicketDrawModel.findById(drawId);
+    if (!draw) {
+        res.status(404).json({ message: 'Estrazione non trovata' });
+        return null;
+    }
+    return draw;
+}
+
+async function findTicketOrRespond(drawId: string, ticketId: string | undefined, res: Response) {
+    if (!isValidObjectId(ticketId)) {
+        res.status(400).json({ message: 'Invalid ticket id' });
+        return null;
+    }
+    const ticket = await DrawTicketModel.findOne({ _id: ticketId, drawId });
+    if (!ticket) {
+        res.status(404).json({ message: 'Biglietto non trovato' });
+        return null;
+    }
+    return ticket;
+}
+
+/* ── Estrazioni ─────────────────────────────────────────────────────────── */
+
+export async function listDraws(_req: Request, res: Response) {
+    const draws = await TicketDrawModel.find().sort({ createdAt: -1 });
+    const stats = await DrawTicketModel.aggregate<{
+        _id: Types.ObjectId;
+        total: number;
+        inPlay: number;
+        drawn: number;
+        available: number;
+    }>([
+        {
+            $group: {
+                _id: '$drawId',
+                total: { $sum: 1 },
+                inPlay: { $sum: { $cond: ['$inPlay', 1, 0] } },
+                drawn: { $sum: { $cond: [{ $ne: ['$drawnAt', null] }, 1, 0] } },
+                available: {
+                    $sum: {
+                        $cond: [{ $and: ['$inPlay', { $eq: ['$drawnAt', null] }] }, 1, 0]
+                    }
+                }
+            }
+        }
+    ]);
+    const byDraw = new Map(stats.map((s) => [String(s._id), s]));
+    const items = draws.map((draw) => {
+        const s = byDraw.get(draw._id.toString());
+        return toDrawResponse(draw, s
+            ? { total: s.total, inPlay: s.inPlay, drawn: s.drawn, available: s.available }
+            : { ...EMPTY_COUNTS });
+    });
+    return res.status(200).json({ items });
+}
+
+export async function getActiveDraw(_req: Request, res: Response) {
+    const draw = await TicketDrawModel.findOne({ isActive: true }).sort({ updatedAt: -1 });
+    if (!draw) return res.status(200).json({ item: null });
+    const counts = await getDrawCounts(draw._id);
+    return res.status(200).json({
+        item: {
+            id: draw._id.toString(),
+            name: draw.name,
+            date: draw.date,
+            drawnTicketCode: draw.drawnTicketCode,
+            drawnAt: draw.drawnAt,
+            counts
+        }
+    });
+}
+
+export async function createDraw(req: Request, res: Response) {
+    const name = normalizeName(req.body.name);
+    if (!name) {
+        return res.status(400).json({ message: 'Il nome dell\'estrazione è obbligatorio' });
+    }
+    const parsedDate = parseDate(req.body.date);
+    if (!parsedDate.ok) {
+        return res.status(400).json({ message: 'Data non valida' });
+    }
+    const draw = await TicketDrawModel.create({
+        name,
+        date: parsedDate.value,
+        isActive: false
+    });
+    return res.status(201).json({ item: toDrawResponse(draw, { ...EMPTY_COUNTS }) });
+}
+
+export async function updateDraw(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    if ('name' in req.body) {
+        const name = normalizeName(req.body.name);
+        if (!name) {
+            return res.status(400).json({ message: 'Il nome dell\'estrazione è obbligatorio' });
+        }
+        draw.name = name;
+    }
+    if ('date' in req.body) {
+        const parsedDate = parseDate(req.body.date);
+        if (!parsedDate.ok) {
+            return res.status(400).json({ message: 'Data non valida' });
+        }
+        draw.date = parsedDate.value;
+    }
+    if (typeof req.body.isActive === 'boolean') {
+        if (req.body.isActive) {
+            await TicketDrawModel.updateMany(
+                { _id: { $ne: draw._id } },
+                { isActive: false }
+            );
+        }
+        draw.isActive = req.body.isActive;
+    }
+    await draw.save();
+    const counts = await getDrawCounts(draw._id);
+    return res.status(200).json({ item: toDrawResponse(draw, counts) });
+}
+
+export async function deleteDraw(req: Request, res: Response) {
+    if (!isValidObjectId(req.params.drawId)) {
+        return res.status(400).json({ message: 'Invalid draw id' });
+    }
+    const draw = await TicketDrawModel.findByIdAndDelete(req.params.drawId);
+    if (!draw) {
+        return res.status(404).json({ message: 'Estrazione non trovata' });
+    }
+    await DrawTicketModel.deleteMany({ drawId: draw._id });
+    return res.status(204).send();
+}
+
+/* ── Biglietti ──────────────────────────────────────────────────────────── */
+
+export async function listTickets(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    const filter: Record<string, unknown> = { drawId: draw._id };
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    if (search) {
+        filter.code = { $regex: escapeRegex(search.toUpperCase()), $options: 'i' };
+    }
+    if (req.query.inPlay === 'true') filter.inPlay = true;
+    if (req.query.inPlay === 'false') filter.inPlay = false;
+    if (req.query.drawn === 'true') filter.drawnAt = { $ne: null };
+    if (req.query.drawn === 'false') filter.drawnAt = null;
+
+    const requestedPage = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(
+        MAX_TICKETS_PAGE,
+        Math.max(1, Number(req.query.limit) || 50)
+    );
+    const filteredTotal = await DrawTicketModel.countDocuments(filter);
+    const totalPages = Math.max(1, Math.ceil(filteredTotal / limit));
+    const page = Math.min(requestedPage, totalPages);
+
+    const items = await DrawTicketModel.find(filter)
+        .sort({ createdAt: 1, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit);
+
+    const counts = await getDrawCounts(draw._id);
+
+    return res.status(200).json({
+        items: items.map(toTicketResponse),
+        page,
+        limit,
+        filteredTotal,
+        totalPages,
+        counts
+    });
+}
+
+export async function createTickets(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    const { codes, invalid } = normalizeCodes(req.body ?? {});
+    if (codes.length === 0) {
+        return res.status(400).json({ message: 'Inserisci almeno un biglietto valido' });
+    }
+    const inPlay = typeof req.body.inPlay === 'boolean' ? req.body.inPlay : true;
+
+    /* bulkWrite con upsert: i codici già presenti restano intatti (un
+     * biglietto già estratto non torna disponibile solo perché lo si
+     * reimporta). Il conteggio creati/scartati è calcolato sugli upsert. */
+    const result = await DrawTicketModel.bulkWrite(
+        codes.map((code) => ({
+            updateOne: {
+                filter: { drawId: draw._id, code },
+                update: { $setOnInsert: { drawId: draw._id, code, inPlay, drawnAt: null } },
+                upsert: true
+            }
+        })),
+        { ordered: false }
+    );
+    const created = result.upsertedCount;
+    return res.status(201).json({
+        created,
+        skipped: codes.length - created + invalid,
+        total: codes.length + invalid
+    });
+}
+
+export async function bulkSetInPlay(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    const ids = Array.isArray(req.body.ids) ? req.body.ids : [];
+    const validIds = ids.filter((id: unknown): id is string => typeof id === 'string' && Types.ObjectId.isValid(id));
+    if (validIds.length === 0) {
+        return res.status(400).json({ message: 'Seleziona almeno un biglietto' });
+    }
+    if (typeof req.body.inPlay !== 'boolean') {
+        return res.status(400).json({ message: 'Valore "in gioco" mancante' });
+    }
+    const result = await DrawTicketModel.updateMany(
+        { drawId: draw._id, _id: { $in: validIds } },
+        { inPlay: req.body.inPlay }
+    );
+    return res.status(200).json({ updated: result.modifiedCount });
+}
+
+export async function updateTicket(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+    const ticket = await findTicketOrRespond(draw._id.toString(), req.params.ticketId, res);
+    if (!ticket) return;
+
+    if ('code' in req.body) {
+        const code = normalizeCode(req.body.code);
+        if (!code) {
+            return res.status(400).json({ message: 'Codice biglietto non valido' });
+        }
+        if (code !== ticket.code) {
+            const exists = await DrawTicketModel.exists({
+                drawId: draw._id,
+                code,
+                _id: { $ne: ticket._id }
+            });
+            if (exists) {
+                return res.status(409).json({ message: 'Biglietto già presente in questa estrazione' });
+            }
+            ticket.code = code;
+        }
+    }
+    if (typeof req.body.inPlay === 'boolean') {
+        ticket.inPlay = req.body.inPlay;
+    }
+    await ticket.save();
+    return res.status(200).json({ item: toTicketResponse(ticket) });
+}
+
+export async function deleteTicket(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+    if (!isValidObjectId(req.params.ticketId)) {
+        return res.status(400).json({ message: 'Invalid ticket id' });
+    }
+    const ticket = await DrawTicketModel.findOneAndDelete({
+        _id: req.params.ticketId,
+        drawId: draw._id
+    });
+    if (!ticket) {
+        return res.status(404).json({ message: 'Biglietto non trovato' });
+    }
+    /* Se era il biglietto mostrato nella slideshow, lo snapshot va svuotato:
+     * altrimenti resterebbe visibile un codice che non esiste più. */
+    if (draw.drawnTicketId && String(draw.drawnTicketId) === String(ticket._id)) {
+        draw.drawnTicketId = null;
+        draw.drawnTicketCode = null;
+        draw.drawnAt = null;
+        await draw.save();
+    }
+    return res.status(204).send();
+}
+
+/* ── Estrazione e azzeramento ───────────────────────────────────────────── */
+
+export async function extractTicket(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    const now = new Date();
+    for (let attempt = 0; attempt < DRAW_ATTEMPTS; attempt += 1) {
+        const filter = { drawId: draw._id, inPlay: true, drawnAt: null };
+        const count = await DrawTicketModel.countDocuments(filter);
+        if (count === 0) {
+            return res.status(400).json({
+                code: 'no_tickets',
+                message: 'Nessun biglietto disponibile da estrarre'
+            });
+        }
+        const offset = Math.floor(Math.random() * count);
+        const candidate = await DrawTicketModel.findOne(filter)
+            .skip(offset)
+            .select('_id code');
+        if (!candidate) continue;
+
+        /* findOneAndUpdate con drawnAt: null evita che due estrazioni
+         * concorrenti assegnino lo stesso biglietto. */
+        const updated = await DrawTicketModel.findOneAndUpdate(
+            { _id: candidate._id, drawnAt: null },
+            { drawnAt: now },
+            { new: true }
+        );
+        if (!updated) continue;
+
+        draw.drawnTicketId = updated._id;
+        draw.drawnTicketCode = updated.code;
+        draw.drawnAt = now;
+        await draw.save();
+
+        const counts = await getDrawCounts(draw._id);
+        return res.status(200).json({
+            item: toDrawResponse(draw, counts),
+            ticket: { id: updated._id.toString(), code: updated.code }
+        });
+    }
+
+    return res.status(409).json({ message: 'Estrazione in corso, riprova' });
+}
+
+export async function resetDraw(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    await DrawTicketModel.updateMany({ drawId: draw._id }, { drawnAt: null });
+    draw.drawnTicketId = null;
+    draw.drawnTicketCode = null;
+    draw.drawnAt = null;
+    await draw.save();
+
+    const counts = await getDrawCounts(draw._id);
+    return res.status(200).json({ item: toDrawResponse(draw, counts) });
+}

@@ -1,0 +1,771 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+import { ConfirmModal } from '../components/ConfirmModal'
+import {
+  addDrawTickets,
+  createDraw,
+  deleteDraw,
+  deleteDrawTicket,
+  extractDrawTicket,
+  fetchDrawTickets,
+  fetchDraws,
+  resetDraw,
+  setDrawTicketsInPlay,
+  updateDraw,
+  updateDrawTicket,
+  type DrawCounts,
+  type DrawTicket,
+  type TicketDraw,
+  type TicketFilter,
+} from '../lib/draws'
+import styles from './TicketDrawsPage.module.scss'
+
+type ModalState = {
+  open: boolean
+  variant: 'alert' | 'confirm'
+  title: string
+  message: string
+  onConfirm?: () => void
+  danger?: boolean
+}
+
+const EMPTY_COUNTS: DrawCounts = { total: 0, inPlay: 0, drawn: 0, available: 0 }
+
+const FILTERS: { value: TicketFilter; label: string }[] = [
+  { value: 'all', label: 'Tutti' },
+  { value: 'inPlay', label: 'In gioco' },
+  { value: 'outPlay', label: 'Non in gioco' },
+  { value: 'drawn', label: 'Estratti' },
+]
+
+function formatDate(value: string | null) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+function formatDateTime(value: string | null) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+export function TicketDrawsPage() {
+  const [draws, setDraws] = useState<TicketDraw[]>([])
+  const [selectedDrawId, setSelectedDrawId] = useState<string | null>(null)
+  const [nameDraft, setNameDraft] = useState('')
+  const [dateDraft, setDateDraft] = useState('')
+  const [savingDraw, setSavingDraw] = useState(false)
+  const [deleteDrawTarget, setDeleteDrawTarget] = useState<string | null>(null)
+  const [renameTarget, setRenameTarget] = useState<TicketDraw | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+
+  const [tickets, setTickets] = useState<DrawTicket[]>([])
+  const [counts, setCounts] = useState<DrawCounts>(EMPTY_COUNTS)
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [filteredTotal, setFilteredTotal] = useState(0)
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<TicketFilter>('all')
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [loadingTickets, setLoadingTickets] = useState(false)
+
+  const [manualCodes, setManualCodes] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [uploadInfo, setUploadInfo] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const [editTicket, setEditTicket] = useState<DrawTicket | null>(null)
+  const [editCode, setEditCode] = useState('')
+  const [deleteTicketTarget, setDeleteTicketTarget] = useState<DrawTicket | null>(null)
+
+  const [extracting, setExtracting] = useState(false)
+  const [lastResult, setLastResult] = useState<{ code: string; at: string } | null>(null)
+  const [resetConfirm, setResetConfirm] = useState(false)
+  const [modal, setModal] = useState<ModalState>({ open: false, variant: 'alert', title: '', message: '' })
+
+  const selectedDraw = useMemo(
+    () => draws.find((d) => d.id === selectedDrawId) ?? null,
+    [draws, selectedDrawId],
+  )
+
+  /* L'ultimo estratto viene dallo snapshot dell'estrazione, così resta
+     visibile anche dopo un ricaricamento; `lastResult` copre solo l'istante
+     dell'estrazione appena fatta (risposta già in mano, nessuna fetch). */
+  const drawnInfo = lastResult
+    ?? (selectedDraw?.drawnTicketCode
+      ? { code: selectedDraw.drawnTicketCode, at: selectedDraw.drawnAt ?? '' }
+      : null)
+
+  const showAlert = (title: string, message: string) =>
+    setModal({ open: true, variant: 'alert', title, message })
+
+  const loadDraws = async () => {
+    try {
+      const res = await fetchDraws()
+      setDraws(res.items)
+      setSelectedDrawId((prev) => {
+        if (prev && res.items.some((d) => d.id === prev)) return prev
+        const active = res.items.find((d) => d.isActive)
+        return active?.id ?? res.items[0]?.id ?? null
+      })
+    } catch {
+      showAlert('Errore', 'Caricamento estrazioni non riuscito.')
+    }
+  }
+
+  const loadTickets = async (drawId: string) => {
+    setLoadingTickets(true)
+    try {
+      const res = await fetchDrawTickets(drawId, { search, filter, page, limit: 50 })
+      setTickets(res.items)
+      setCounts(res.counts)
+      setPage(res.page)
+      setTotalPages(res.totalPages)
+      setFilteredTotal(res.filteredTotal)
+    } catch {
+      showAlert('Errore', 'Caricamento biglietti non riuscito.')
+    } finally {
+      setLoadingTickets(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadDraws()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /* Il filtro di ricerca cambia una query string: un debounce evita una
+     richiesta per ogni tasto premuto su liste da migliaia di biglietti. */
+  useEffect(() => {
+    if (!selectedDrawId) {
+      setTickets([])
+      setCounts(EMPTY_COUNTS)
+      setTotalPages(1)
+      setFilteredTotal(0)
+      return
+    }
+    const timer = setTimeout(() => {
+      void loadTickets(selectedDrawId)
+    }, 250)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDrawId, search, filter, page])
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [selectedDrawId, search, filter, page])
+
+  /* Cambiando estrazione il risultato precedente non c'entra più: si riparte
+     dallo snapshot della nuova (o da niente). */
+  useEffect(() => {
+    setLastResult(null)
+  }, [selectedDrawId])
+
+  const refreshDrawsSilently = () => {
+    fetchDraws()
+      .then((res) => setDraws(res.items))
+      .catch(() => {})
+  }
+
+  const handleCreateDraw = async () => {
+    const name = nameDraft.trim()
+    if (!name || savingDraw) return
+    setSavingDraw(true)
+    try {
+      const res = await createDraw({ name, date: dateDraft || null })
+      setNameDraft('')
+      setDateDraft('')
+      await loadDraws()
+      setSelectedDrawId(res.item.id)
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Creazione estrazione non riuscita.')
+    } finally {
+      setSavingDraw(false)
+    }
+  }
+
+  const openRenameDraw = (draw: TicketDraw) => {
+    setRenameTarget(draw)
+    setRenameDraft(draw.name)
+  }
+
+  const confirmRenameDraw = async () => {
+    if (!renameTarget) return
+    const name = renameDraft.trim()
+    if (!name) {
+      showAlert('Errore', 'Il nome non può essere vuoto.')
+      return
+    }
+    try {
+      await updateDraw(renameTarget.id, { name })
+      setRenameTarget(null)
+      await loadDraws()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Rinomina non riuscita.')
+    }
+  }
+
+  const handleActivateDraw = async (draw: TicketDraw) => {
+    try {
+      await updateDraw(draw.id, { isActive: !draw.isActive })
+      await loadDraws()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Attivazione non riuscita.')
+    }
+  }
+
+  const confirmDeleteDraw = async () => {
+    if (!deleteDrawTarget) return
+    try {
+      await deleteDraw(deleteDrawTarget)
+      if (selectedDrawId === deleteDrawTarget) setSelectedDrawId(null)
+      setDeleteDrawTarget(null)
+      await loadDraws()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Eliminazione non riuscita.')
+    }
+  }
+
+  const addCodes = async (codes: string[], source: string) => {
+    if (!selectedDrawId || codes.length === 0 || adding) return
+    setAdding(true)
+    try {
+      const res = await addDrawTickets(selectedDrawId, codes)
+      setUploadInfo(
+        `${source}: ${res.created} aggiunti, ${res.skipped} scartati o già presenti (${res.total} righe lette).`,
+      )
+      setManualCodes('')
+      await loadTickets(selectedDrawId)
+      refreshDrawsSilently()
+    } catch (error) {
+      setUploadInfo(null)
+      showAlert('Errore', error instanceof Error ? error.message : 'Inserimento biglietti non riuscito.')
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  const handleAddManual = () => {
+    const codes = manualCodes
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    if (codes.length === 0) return
+    void addCodes(codes, 'Inserimento manuale')
+  }
+
+  const handleFileUpload = (file: File | undefined) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : ''
+      const codes = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+      void addCodes(codes, `File «${file.name}»`)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+    reader.onerror = () => showAlert('Errore', 'Lettura del file non riuscita.')
+    reader.readAsText(file)
+  }
+
+  const toggleSelected = (ticketId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(ticketId)) next.delete(ticketId)
+      else next.add(ticketId)
+      return next
+    })
+  }
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      if (tickets.length === 0) return prev
+      const allSelected = tickets.every((t) => prev.has(t.id))
+      return allSelected ? new Set() : new Set(tickets.map((t) => t.id))
+    })
+  }
+
+  const handleBulkInPlay = async (inPlay: boolean) => {
+    if (!selectedDrawId || selectedIds.size === 0) return
+    try {
+      const res = await setDrawTicketsInPlay(selectedDrawId, [...selectedIds], inPlay)
+      setSelectedIds(new Set())
+      setUploadInfo(
+        `${res.updated} biglietti ${inPlay ? 'messi in gioco' : 'togliati dal gioco'}.`,
+      )
+      await loadTickets(selectedDrawId)
+      refreshDrawsSilently()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Aggiornamento non riuscito.')
+    }
+  }
+
+  const handleToggleTicketInPlay = async (ticket: DrawTicket) => {
+    if (!selectedDrawId) return
+    try {
+      const res = await updateDrawTicket(selectedDrawId, ticket.id, { inPlay: !ticket.inPlay })
+      setTickets((prev) => prev.map((t) => (t.id === ticket.id ? res.item : t)))
+      refreshDrawsSilently()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Aggiornamento non riuscito.')
+    }
+  }
+
+  const openEditTicket = (ticket: DrawTicket) => {
+    setEditTicket(ticket)
+    setEditCode(ticket.code)
+  }
+
+  const confirmEditTicket = async () => {
+    if (!selectedDrawId || !editTicket) return
+    const code = editCode.trim()
+    if (!code) {
+      showAlert('Errore', 'Il codice non può essere vuoto.')
+      return
+    }
+    try {
+      const res = await updateDrawTicket(selectedDrawId, editTicket.id, { code })
+      setTickets((prev) => prev.map((t) => (t.id === editTicket.id ? res.item : t)))
+      setEditTicket(null)
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Modifica non riuscita.')
+    }
+  }
+
+  const confirmDeleteTicket = async () => {
+    if (!selectedDrawId || !deleteTicketTarget) return
+    try {
+      await deleteDrawTicket(selectedDrawId, deleteTicketTarget.id)
+      setDeleteTicketTarget(null)
+      await loadTickets(selectedDrawId)
+      refreshDrawsSilently()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Eliminazione non riuscita.')
+    }
+  }
+
+  const handleExtract = async () => {
+    if (!selectedDrawId || extracting) return
+    setExtracting(true)
+    try {
+      const res = await extractDrawTicket(selectedDrawId)
+      setLastResult({ code: res.ticket.code, at: res.item.drawnAt ?? new Date().toISOString() })
+      await loadTickets(selectedDrawId)
+      refreshDrawsSilently()
+    } catch (error) {
+      showAlert(
+        'Estrazione non riuscita',
+        error instanceof Error ? error.message : 'Nessun biglietto disponibile.',
+      )
+    } finally {
+      setExtracting(false)
+    }
+  }
+
+  const confirmReset = async () => {
+    if (!selectedDrawId) return
+    setResetConfirm(false)
+    try {
+      await resetDraw(selectedDrawId)
+      setLastResult(null)
+      await loadTickets(selectedDrawId)
+      refreshDrawsSilently()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Azzeramento non riuscito.')
+    }
+  }
+
+  const allPageSelected = tickets.length > 0 && tickets.every((t) => selectedIds.has(t.id))
+
+  return (
+    <div className={styles.page}>
+      <div className="page-shell">
+        <div className={styles.header}>
+          <div>
+            <span className="eyebrow">Amministrazione</span>
+            <h1 className={styles.title}>Estrazioni</h1>
+            <p className={styles.subtitle}>
+              Estrazioni trasversali (non legate a un evento). Il pannello della slideshow mostra
+              l&apos;estrazione <strong>attiva</strong> e il biglietto estratto, rivelato lettera per
+              lettera. Solo i biglietti <strong>in gioco</strong> concorrono all&apos;estrazione.
+            </p>
+          </div>
+        </div>
+
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Nuova estrazione</h2>
+          <div className={styles.newDrawForm}>
+            <input
+              type="text"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              placeholder="Nome estrazione (obbligatorio)"
+              className={styles.input}
+            />
+            <input
+              type="date"
+              value={dateDraft}
+              onChange={(e) => setDateDraft(e.target.value)}
+              className={styles.input}
+              title="Data (opzionale)"
+            />
+            <button
+              className={styles.primaryBtn}
+              onClick={handleCreateDraw}
+              disabled={savingDraw || !nameDraft.trim()}
+            >
+              {savingDraw ? 'Creazione...' : 'Crea estrazione'}
+            </button>
+          </div>
+        </section>
+
+        <div className={styles.layout}>
+          <section className={`${styles.section} ${styles.drawsColumn}`}>
+            <h2 className={styles.sectionTitle}>Estrazioni ({draws.length})</h2>
+            <div className={styles.drawList}>
+              {draws.map((draw) => (
+                <article
+                  key={draw.id}
+                  className={`${styles.drawCard} ${draw.id === selectedDrawId ? styles.drawCardSelected : ''}`}
+                >
+                  <button
+                    className={styles.drawOpen}
+                    onClick={() => setSelectedDrawId(draw.id)}
+                    title="Gestisci i biglietti"
+                  >
+                    <span className={styles.drawName}>{draw.name}</span>
+                    <span className={styles.drawMeta}>
+                      {formatDate(draw.date)} · {draw.counts.total} biglietti ·{' '}
+                      {draw.counts.available} disponibili
+                    </span>
+                  </button>
+                  <span className={`${styles.badge} ${draw.isActive ? styles.badgeOn : styles.badgeOff}`}>
+                    {draw.isActive ? 'Attiva in slideshow' : 'Non attiva'}
+                  </span>
+                  <div className={styles.drawActions}>
+                    <button className={styles.toggleBtn} onClick={() => handleActivateDraw(draw)}>
+                      {draw.isActive ? 'Disattiva' : 'Attiva'}
+                    </button>
+                    <button className={styles.ghostBtn} onClick={() => openRenameDraw(draw)}>
+                      Rinomina
+                    </button>
+                    <button className={styles.dangerBtn} onClick={() => setDeleteDrawTarget(draw.id)}>
+                      Elimina
+                    </button>
+                  </div>
+                </article>
+              ))}
+              {draws.length === 0 && <p className={styles.empty}>Nessuna estrazione creata.</p>}
+            </div>
+          </section>
+
+          <section className={`${styles.section} ${styles.ticketsColumn}`}>
+            {!selectedDraw ? (
+              <p className={styles.empty}>Crea o seleziona un&apos;estrazione per gestire i biglietti.</p>
+            ) : (
+              <>
+                <div className={styles.ticketsHeader}>
+                  <div>
+                    <h2 className={styles.sectionTitle}>{selectedDraw.name}</h2>
+                    <div className={styles.counts}>
+                      <span>Totali: <strong>{counts.total}</strong></span>
+                      <span>In gioco: <strong>{counts.inPlay}</strong></span>
+                      <span>Estratti: <strong>{counts.drawn}</strong></span>
+                      <span>Disponibili: <strong>{counts.available}</strong></span>
+                    </div>
+                  </div>
+                  <div className={styles.extractBox}>
+                    <button
+                      className={styles.extractBtn}
+                      onClick={handleExtract}
+                      disabled={extracting || counts.available === 0}
+                      title={
+                        counts.available === 0
+                          ? 'Nessun biglietto in gioco disponibile'
+                          : 'Estrai un biglietto'
+                      }
+                    >
+                      {extracting ? 'Estrazione...' : '\u{1F3B2} Estrai biglietto'}
+                    </button>
+                    {drawnInfo && (
+                      <div className={styles.lastResult}>
+                        <span className={styles.lastResultLabel}>Ultimo estratto</span>
+                        <strong className={styles.lastResultCode}>{drawnInfo.code}</strong>
+                        <span className={styles.lastResultAt}>{formatDateTime(drawnInfo.at)}</span>
+                      </div>
+                    )}
+                    <button
+                      className={styles.ghostBtn}
+                      onClick={() => setResetConfirm(true)}
+                      disabled={counts.drawn === 0}
+                      title="Rimette in gioco tutti i biglietti estratti"
+                    >
+                      Azzera estrazione
+                    </button>
+                  </div>
+                </div>
+
+                <div className={styles.addBox}>
+                  <label className={styles.addLabel}>
+                    Biglietti manuali (uno per riga)
+                    <textarea
+                      value={manualCodes}
+                      onChange={(e) => setManualCodes(e.target.value)}
+                      placeholder={'A1\nA2\nA3'}
+                      rows={3}
+                      className={styles.textarea}
+                    />
+                  </label>
+                  <div className={styles.addActions}>
+                    <button
+                      className={styles.primaryBtn}
+                      onClick={handleAddManual}
+                      disabled={adding || !manualCodes.trim()}
+                    >
+                      {adding ? 'Inserimento...' : 'Aggiungi biglietti'}
+                    </button>
+                    <label className={styles.fileBtn}>
+                      {adding ? 'Attendi...' : 'Carica file .txt/.csv'}
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".txt,.csv,text/plain"
+                        onChange={(e) => handleFileUpload(e.target.files?.[0])}
+                        disabled={adding}
+                      />
+                    </label>
+                  </div>
+                  {uploadInfo && <p className={styles.uploadInfo}>{uploadInfo}</p>}
+                </div>
+
+                <div className={styles.toolbar}>
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value)
+                      setPage(1)
+                    }}
+                    placeholder="Cerca biglietto..."
+                    className={styles.searchInput}
+                  />
+                  <div className={styles.filterGroup}>
+                    {FILTERS.map((f) => (
+                      <button
+                        key={f.value}
+                        className={`${styles.filterBtn} ${filter === f.value ? styles.filterActive : ''}`}
+                        onClick={() => {
+                          setFilter(f.value)
+                          setPage(1)
+                        }}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className={styles.bulkBar}>
+                  <span className={styles.bulkCount}>{selectedIds.size} selezionati</span>
+                  <button
+                    className={styles.toggleBtn}
+                    onClick={() => handleBulkInPlay(true)}
+                    disabled={selectedIds.size === 0}
+                  >
+                    Metti in gioco
+                  </button>
+                  <button
+                    className={styles.ghostBtn}
+                    onClick={() => handleBulkInPlay(false)}
+                    disabled={selectedIds.size === 0}
+                  >
+                    Togli dal gioco
+                  </button>
+                  <button
+                    className={styles.ghostBtn}
+                    onClick={() => setSelectedIds(new Set())}
+                    disabled={selectedIds.size === 0}
+                  >
+                    Deseleziona
+                  </button>
+                </div>
+
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th className={styles.checkCell}>
+                          <input
+                            type="checkbox"
+                            checked={allPageSelected}
+                            onChange={toggleSelectPage}
+                            aria-label="Seleziona tutti i biglietti della pagina"
+                          />
+                        </th>
+                        <th>Codice</th>
+                        <th>Stato</th>
+                        <th>Estratto il</th>
+                        <th className={styles.actionsCell}>Azioni</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tickets.map((ticket) => (
+                        <tr key={ticket.id} className={ticket.drawnAt ? styles.rowDrawn : ''}>
+                          <td className={styles.checkCell}>
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(ticket.id)}
+                              onChange={() => toggleSelected(ticket.id)}
+                              aria-label={`Seleziona ${ticket.code}`}
+                            />
+                          </td>
+                          <td className={styles.codeCell}>{ticket.code}</td>
+                          <td>
+                            <span className={`${styles.pill} ${ticket.inPlay ? styles.pillOn : styles.pillOff}`}>
+                              {ticket.inPlay ? 'In gioco' : 'Non in gioco'}
+                            </span>
+                            {ticket.drawnAt && (
+                              <span className={`${styles.pill} ${styles.pillDrawn}`}>Estratto</span>
+                            )}
+                          </td>
+                          <td className={styles.dateCell}>{formatDateTime(ticket.drawnAt)}</td>
+                          <td className={styles.actionsCell}>
+                            <button className={styles.ghostBtn} onClick={() => openEditTicket(ticket)}>
+                              Modifica
+                            </button>
+                            <button className={styles.ghostBtn} onClick={() => handleToggleTicketInPlay(ticket)}>
+                              {ticket.inPlay ? 'Togli' : 'Metti'} in gioco
+                            </button>
+                            <button className={styles.dangerBtn} onClick={() => setDeleteTicketTarget(ticket)}>
+                              Elimina
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {tickets.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className={styles.emptyCell}>
+                            {loadingTickets ? 'Caricamento...' : 'Nessun biglietto con questo filtro.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className={styles.pagination}>
+                  <span>
+                    {filteredTotal} biglietti · pagina {page} di {totalPages}
+                  </span>
+                  <div className={styles.paginationButtons}>
+                    <button
+                      className={styles.ghostBtn}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      disabled={page <= 1}
+                    >
+                      ← Precedente
+                    </button>
+                    <button
+                      className={styles.ghostBtn}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      disabled={page >= totalPages}
+                    >
+                      Successiva →
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <ConfirmModal
+        open={modal.open}
+        variant={modal.variant}
+        title={modal.title}
+        message={modal.message}
+        confirmLabel="OK"
+        onConfirm={() => setModal((prev) => ({ ...prev, open: false }))}
+        onCancel={() => setModal((prev) => ({ ...prev, open: false }))}
+      />
+
+      <ConfirmModal
+        open={deleteDrawTarget !== null}
+        variant="confirm"
+        title="Eliminare l'estrazione?"
+        message="Verranno eliminati anche tutti i suoi biglietti. L'azione è irreversibile."
+        danger
+        confirmLabel="Elimina"
+        onConfirm={confirmDeleteDraw}
+        onCancel={() => setDeleteDrawTarget(null)}
+      />
+
+      <ConfirmModal
+        open={renameTarget !== null}
+        variant="confirm"
+        title="Rinomina estrazione"
+        message={renameTarget ? `Nome attuale: ${renameTarget.name}` : ''}
+        confirmLabel="Salva"
+        onConfirm={confirmRenameDraw}
+        onCancel={() => setRenameTarget(null)}
+      >
+        <input
+          className={styles.input}
+          value={renameDraft}
+          onChange={(e) => setRenameDraft(e.target.value)}
+          placeholder="Nome estrazione"
+        />
+      </ConfirmModal>
+
+      <ConfirmModal
+        open={editTicket !== null}
+        variant="confirm"
+        title="Modifica codice biglietto"
+        message={editTicket ? `Codice attuale: ${editTicket.code}` : ''}
+        confirmLabel="Salva"
+        onConfirm={confirmEditTicket}
+        onCancel={() => setEditTicket(null)}
+      >
+        <input
+          className={styles.input}
+          value={editCode}
+          onChange={(e) => setEditCode(e.target.value)}
+          placeholder="Nuovo codice"
+        />
+      </ConfirmModal>
+
+      <ConfirmModal
+        open={deleteTicketTarget !== null}
+        variant="confirm"
+        title="Eliminare il biglietto?"
+        message={deleteTicketTarget ? `Il biglietto ${deleteTicketTarget.code} verrà rimosso.` : ''}
+        danger
+        confirmLabel="Elimina"
+        onConfirm={confirmDeleteTicket}
+        onCancel={() => setDeleteTicketTarget(null)}
+      />
+
+      <ConfirmModal
+        open={resetConfirm}
+        variant="confirm"
+        title="Azzerare l'estrazione?"
+        message="Tutti i biglietti estratti tornano disponibili e lo snapshot in slideshow viene svuotato."
+        confirmLabel="Azzera"
+        onConfirm={confirmReset}
+        onCancel={() => setResetConfirm(false)}
+      />
+    </div>
+  )
+}

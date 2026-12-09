@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
+import { fetchActiveDraw, type ActiveDraw } from '../lib/draws'
 import { useKeepAlive } from '../hooks/useKeepAlive'
+import { DrawReveal } from '../components/DrawReveal'
 import { useTrackingEnabled } from '../lib/tracking'
 import { isCustomersPwa } from '../lib/app-mode'
 import { OrderTrackingModal } from '../components/OrderTrackingModal'
@@ -30,8 +32,19 @@ type Advertisement = {
 }
 
 const POLL_MS = 2 * 60_000
+/* L'estrazione cambia quando l'admin preme "Estrai": un polling breve evita
+   di dover ricaricare la pagina della slideshow davanti al pubblico. */
+const DRAW_POLL_MS = 5_000
+const REVEAL_MS = 140
 const PHOTOS_PER_PAGE = 8
 const ROTATE_OPTIONS = [5, 10, 15, 20, 30] as const
+
+function formatDrawDate(value: string | null): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' })
+}
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr]
@@ -73,10 +86,16 @@ export function SlideshowPage() {
   const [ads, setAds] = useState<Advertisement[]>([])
   const [adOpen, setAdOpen] = useState(false)
   const [adIndex, setAdIndex] = useState(0)
+  const [draw, setDraw] = useState<ActiveDraw | null>(null)
+  const [drawOpen, setDrawOpen] = useState(false)
   const [contestRanks, setContestRanks] = useState<Map<string, number>>(new Map())
   const titleRef = useRef<HTMLInputElement>(null)
   const allRef = useRef<Photo[]>([])
   const refreshRef = useRef<() => void>(() => {})
+  /* Baseline dell'estrazione già presente all'apertura: un biglietto vecchio
+     non deve far comparire il pannello da solo davanti al pubblico. */
+  const drawnAtRef = useRef<string | null>(null)
+  const drawBaselineReady = useRef(false)
 
   const closeModal = useCallback(() => setSelectedPhoto(null), [])
 
@@ -207,6 +226,45 @@ export function SlideshowPage() {
     }
   }, [adOpen, adIndex, ads])
 
+  /* Estrazione attiva: polling breve per vedere il nuovo biglietto senza
+     ricaricare la pagina. Se l'admin la disattiva il pannello sparisce. */
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      fetchActiveDraw()
+        .then((res) => { if (!cancelled) setDraw(res.item) })
+        .catch(() => {})
+    }
+    load()
+    const pollId = setInterval(load, DRAW_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(pollId)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!draw) setDrawOpen(false)
+  }, [draw])
+
+  /* Un'estrazione nuova apre da sola il pannello: la slideshow è davanti al
+     pubblico e spesso su un'altra macchina, dove nessuno preme nulla.
+     `drawnAt` (non il codice) è il segnale: azzerare e re-estrarre lo stesso
+     biglietto deve rianimare l'effetto. */
+  useEffect(() => {
+    const drawnAt = draw?.drawnAt ?? null
+    if (!drawBaselineReady.current) {
+      drawBaselineReady.current = true
+      drawnAtRef.current = drawnAt
+      return
+    }
+    if (drawnAt && drawnAt !== drawnAtRef.current) {
+      drawnAtRef.current = drawnAt
+      setAdOpen(false)
+      setDrawOpen(true)
+    }
+  }, [draw?.drawnAt])
+
   const hasPhotos = batch.length > 0
   const currentAd = ads.length > 0 ? ads[adIndex % ads.length]! : null
 
@@ -307,7 +365,7 @@ export function SlideshowPage() {
           ) : null}
         </div>
 
-        {ads.length > 0 && (
+        {ads.length > 0 && !drawOpen && (
           <aside className={`${styles.adPanel} ${adOpen ? styles.adPanelOpen : styles.adPanelClosed}`}>
             {adOpen ? (
               <>
@@ -326,7 +384,48 @@ export function SlideshowPage() {
                 )}
               </>
             ) : (
-              <button className={styles.adPanelTab} onClick={() => setAdOpen(true)}>Advertisement</button>
+              <button className={styles.adPanelTab} onClick={() => { setDrawOpen(false); setAdOpen(true) }}>Advertisement</button>
+            )}
+          </aside>
+        )}
+
+        {draw && (
+          <aside className={`${styles.adPanel} ${styles.drawPanel} ${drawOpen ? styles.adPanelOpen : styles.adPanelClosed}`}>
+            {drawOpen ? (
+              <>
+                <button className={styles.adPanelClose} onClick={() => setDrawOpen(false)} title="Chiudi">×</button>
+                <div className={styles.drawStage}>
+                  <span className={styles.drawKicker}>Estrazione</span>
+                  <h2 className={styles.drawName}>{draw.name}</h2>
+                  <span className={styles.drawDate}>{formatDrawDate(draw.date)}</span>
+                  <span className={styles.drawLabel}>
+                    {draw.drawnTicketCode ? 'Biglietto estratto' : 'In attesa dell\'estrazione'}
+                  </span>
+                  {draw.drawnTicketCode ? (
+                    <DrawReveal
+                      code={draw.drawnTicketCode}
+                      active={drawOpen}
+                      speedMs={REVEAL_MS}
+                      className={styles.drawCode}
+                    />
+                  ) : (
+                    <span className={styles.drawWaiting}>Il prossimo biglietto apparirà qui</span>
+                  )}
+                  <span className={styles.drawCounts}>
+                    {draw.counts.available} biglietti disponibili · {draw.counts.drawn} estratti
+                  </span>
+                </div>
+              </>
+            ) : (
+              <button
+                className={styles.adPanelTab}
+                onClick={() => {
+                  setAdOpen(false)
+                  setDrawOpen(true)
+                }}
+              >
+                Estrazione
+              </button>
             )}
           </aside>
         )}

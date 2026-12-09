@@ -1,0 +1,104 @@
+import { Router } from 'express';
+
+import {
+    bulkSetInPlay,
+    createDraw,
+    createTickets,
+    deleteDraw,
+    deleteTicket,
+    extractTicket,
+    getActiveDraw,
+    listDraws,
+    listTickets,
+    resetDraw,
+    updateDraw,
+    updateTicket
+} from '../controllers/draws.controller';
+import { authMiddleware } from '../middlewares/auth.middleware';
+import { hasRole } from '../middlewares/role.middleware';
+import { asyncHandler } from '../utils/async-handler';
+
+export const drawsRouter = Router();
+
+/* Pubblica: la slideshow mostra l'estrazione attiva e l'ultimo biglietto
+ * estratto. Nessun elenco di biglietti esce da qui. */
+drawsRouter.get('/active', asyncHandler(getActiveDraw));
+
+drawsRouter.get(
+    '/manage',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(listDraws)
+);
+
+drawsRouter.post(
+    '/',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(createDraw)
+);
+
+drawsRouter.patch(
+    '/:drawId',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(updateDraw)
+);
+
+drawsRouter.delete(
+    '/:drawId',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(deleteDraw)
+);
+
+drawsRouter.post(
+    '/:drawId/draw',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(extractTicket)
+);
+
+drawsRouter.post(
+    '/:drawId/reset',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(resetDraw)
+);
+
+drawsRouter.get(
+    '/:drawId/tickets',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(listTickets)
+);
+
+drawsRouter.post(
+    '/:drawId/tickets',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(createTickets)
+);
+
+/* Registrata prima del PATCH/DELETE su `/:ticketId` per chiarezza: è un
+ * segmento statico e non deve mai essere interpretato come id. */
+drawsRouter.post(
+    '/:drawId/tickets/bulk-in-play',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(bulkSetInPlay)
+);
+
+drawsRouter.patch(
+    '/:drawId/tickets/:ticketId',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(updateTicket)
+);
+
+drawsRouter.delete(
+    '/:drawId/tickets/:ticketId',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(deleteTicket)
+);

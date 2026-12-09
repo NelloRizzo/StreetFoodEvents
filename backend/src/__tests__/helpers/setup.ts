@@ -40,6 +40,8 @@ const collectionsToClear = [
     'promotionusages',
     'standadhesions',
     'advertisements',
+    'ticketdraws',
+    'drawtickets',
     'reviews',
     'blogcategories',
     'blogposts',

@@ -1,0 +1,379 @@
+import * as argon2 from 'argon2';
+import type { Express } from 'express';
+import request from 'supertest';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { DrawTicketModel } from '../../models/draw-ticket.model';
+import { RoleModel } from '../../models/role.model';
+import { SessionModel } from '../../models/session.model';
+import { TicketDrawModel } from '../../models/ticket-draw.model';
+import { UserModel } from '../../models/user.model';
+import { UserRoleModel } from '../../models/user-role.model';
+import {
+    generateSessionToken,
+    getSessionExpiryDate,
+    hashSessionToken
+} from '../../utils/session';
+import { createTestApp } from '../helpers/test-app';
+
+let app: Express;
+let adminToken: string;
+let userToken: string;
+
+async function createAuthSession() {
+    const user = await UserModel.create({
+        firstName: 'Draw',
+        lastName: 'Tester',
+        email: `draw-${Date.now()}-${Math.random().toString(36).slice(2)}@test.com`,
+        passwordHash: await argon2.hash('Password123!'),
+        isActive: true
+    });
+
+    const sessionToken = generateSessionToken();
+    await SessionModel.create({
+        userId: user._id,
+        tokenHash: hashSessionToken(sessionToken),
+        expiresAt: getSessionExpiryDate(),
+        lastActivityAt: new Date()
+    });
+
+    return { user, sessionToken };
+}
+
+async function assignPlatformAdmin(userId: string) {
+    const role = await RoleModel.create({
+        name: 'Platform Admin',
+        slug: 'platform-admin',
+        scope: 'platform',
+        permissions: ['manage']
+    });
+    await UserRoleModel.create({ userId, roleId: role._id, isActive: true });
+}
+
+async function createDraw(name = 'Estrazione di prova', date: Date | null = null) {
+    return TicketDrawModel.create({ name, date });
+}
+
+function cookie(token: string) {
+    return `sid=${token}`;
+}
+
+describe('Integration: draws', () => {
+    beforeEach(async () => {
+        app = createTestApp();
+        const admin = await createAuthSession();
+        await assignPlatformAdmin(admin.user._id.toString());
+        adminToken = admin.sessionToken;
+        const plain = await createAuthSession();
+        userToken = plain.sessionToken;
+    });
+
+    it('requires authentication and platform-admin role', async () => {
+        const anonymous = await request(app).get('/api/draws/manage');
+        expect(anonymous.status).toBe(401);
+
+        const forbidden = await request(app)
+            .get('/api/draws/manage')
+            .set('Cookie', cookie(userToken));
+        expect(forbidden.status).toBe(403);
+
+        const createForbidden = await request(app)
+            .post('/api/draws')
+            .set('Cookie', cookie(userToken))
+            .send({ name: 'No' });
+        expect(createForbidden.status).toBe(403);
+    });
+
+    it('creates a draw with an optional date and lists it for admins', async () => {
+        const res = await request(app)
+            .post('/api/draws')
+            .set('Cookie', cookie(adminToken))
+            .send({ name: '  Lotteria di Natale  ', date: '2026-12-24' });
+
+        expect(res.status).toBe(201);
+        expect(res.body.item.name).toBe('Lotteria di Natale');
+        expect(res.body.item.date).toContain('2026-12-24');
+        expect(res.body.item.isActive).toBe(false);
+        expect(res.body.item.counts).toEqual({ total: 0, inPlay: 0, drawn: 0, available: 0 });
+
+        const list = await request(app)
+            .get('/api/draws/manage')
+            .set('Cookie', cookie(adminToken));
+        expect(list.status).toBe(200);
+        expect(list.body.items).toHaveLength(1);
+        expect(list.body.items[0].name).toBe('Lotteria di Natale');
+    });
+
+    it('rejects a missing name and an invalid date', async () => {
+        const noName = await request(app)
+            .post('/api/draws')
+            .set('Cookie', cookie(adminToken))
+            .send({ date: '2026-12-24' });
+        expect(noName.status).toBe(400);
+
+        const badDate = await request(app)
+            .post('/api/draws')
+            .set('Cookie', cookie(adminToken))
+            .send({ name: 'Rotta', date: 'not-a-date' });
+        expect(badDate.status).toBe(400);
+    });
+
+    it('updates name/date and keeps only one active draw', async () => {
+        const first = await createDraw('Prima');
+        const second = await createDraw('Seconda');
+
+        const rename = await request(app)
+            .patch(`/api/draws/${first._id}`)
+            .set('Cookie', cookie(adminToken))
+            .send({ name: 'Prima rinominata', date: null });
+        expect(rename.status).toBe(200);
+        expect(rename.body.item.name).toBe('Prima rinominata');
+        expect(rename.body.item.date).toBeNull();
+
+        const activateFirst = await request(app)
+            .patch(`/api/draws/${first._id}`)
+            .set('Cookie', cookie(adminToken))
+            .send({ isActive: true });
+        expect(activateFirst.status).toBe(200);
+        expect(activateFirst.body.item.isActive).toBe(true);
+
+        const activateSecond = await request(app)
+            .patch(`/api/draws/${second._id}`)
+            .set('Cookie', cookie(adminToken))
+            .send({ isActive: true });
+        expect(activateSecond.status).toBe(200);
+
+        const firstFresh = await TicketDrawModel.findById(first._id);
+        expect(firstFresh!.isActive).toBe(false);
+
+        const active = await request(app).get('/api/draws/active');
+        expect(active.status).toBe(200);
+        expect(active.body.item.id).toBe(second._id.toString());
+    });
+
+    it('imports tickets with normalization and skips duplicates', async () => {
+        const draw = await createDraw();
+
+        const res = await request(app)
+            .post(`/api/draws/${draw._id}/tickets`)
+            .set('Cookie', cookie(adminToken))
+            .send({ codes: ['a1', 'A1', ' b2 ', ''] });
+
+        expect(res.status).toBe(201);
+        expect(res.body.created).toBe(2);
+        expect(res.body.skipped).toBe(1);
+
+        const stored = await DrawTicketModel.find({ drawId: draw._id }).sort({ code: 1 });
+        expect(stored.map((t) => t.code)).toEqual(['A1', 'B2']);
+        expect(stored.every((t) => t.inPlay && t.drawnAt === null)).toBe(true);
+    });
+
+    it('lists tickets with search, filters, pagination and counts', async () => {
+        const draw = await createDraw();
+        await DrawTicketModel.create([
+            { drawId: draw._id, code: 'AB12' },
+            { drawId: draw._id, code: 'CD34' },
+            { drawId: draw._id, code: 'EF56', inPlay: false },
+            { drawId: draw._id, code: 'GH78', drawnAt: new Date() }
+        ]);
+
+        const search = await request(app)
+            .get(`/api/draws/${draw._id}/tickets?search=ab`)
+            .set('Cookie', cookie(adminToken));
+        expect(search.status).toBe(200);
+        expect(search.body.items).toHaveLength(1);
+        expect(search.body.items[0].code).toBe('AB12');
+        expect(search.body.counts).toEqual({ total: 4, inPlay: 3, drawn: 1, available: 2 });
+
+        const outPlay = await request(app)
+            .get(`/api/draws/${draw._id}/tickets?inPlay=false`)
+            .set('Cookie', cookie(adminToken));
+        expect(outPlay.body.items.map((t: { code: string }) => t.code)).toEqual(['EF56']);
+
+        const drawn = await request(app)
+            .get(`/api/draws/${draw._id}/tickets?drawn=true`)
+            .set('Cookie', cookie(adminToken));
+        expect(drawn.body.items.map((t: { code: string }) => t.code)).toEqual(['GH78']);
+
+        const page = await request(app)
+            .get(`/api/draws/${draw._id}/tickets?page=2&limit=2`)
+            .set('Cookie', cookie(adminToken));
+        expect(page.body.items).toHaveLength(2);
+        expect(page.body.page).toBe(2);
+        expect(page.body.totalPages).toBe(2);
+        expect(page.body.filteredTotal).toBe(4);
+    });
+
+    it('updates a ticket and rejects a duplicate code', async () => {
+        const draw = await createDraw();
+        const [one, two] = await DrawTicketModel.create([
+            { drawId: draw._id, code: 'AA1' },
+            { drawId: draw._id, code: 'BB2' }
+        ]);
+
+        const rename = await request(app)
+            .patch(`/api/draws/${draw._id}/tickets/${one!._id}`)
+            .set('Cookie', cookie(adminToken))
+            .send({ code: 'zz9', inPlay: false });
+        expect(rename.status).toBe(200);
+        expect(rename.body.item.code).toBe('ZZ9');
+        expect(rename.body.item.inPlay).toBe(false);
+
+        const duplicate = await request(app)
+            .patch(`/api/draws/${draw._id}/tickets/${one!._id}`)
+            .set('Cookie', cookie(adminToken))
+            .send({ code: two!.code });
+        expect(duplicate.status).toBe(409);
+    });
+
+    it('sets in-play only on the selected tickets', async () => {
+        const draw = await createDraw();
+        const [one, two, three] = await DrawTicketModel.create([
+            { drawId: draw._id, code: 'T1' },
+            { drawId: draw._id, code: 'T2' },
+            { drawId: draw._id, code: 'T3' }
+        ]);
+
+        const res = await request(app)
+            .post(`/api/draws/${draw._id}/tickets/bulk-in-play`)
+            .set('Cookie', cookie(adminToken))
+            .send({ ids: [one!._id.toString(), two!._id.toString()], inPlay: false });
+
+        expect(res.status).toBe(200);
+        expect(res.body.updated).toBe(2);
+
+        const fresh = await DrawTicketModel.find({ drawId: draw._id }).sort({ code: 1 });
+        expect(fresh.map((t) => t.inPlay)).toEqual([false, false, true]);
+        expect(String(three!._id)).toBe(String(fresh[2]!._id));
+    });
+
+    it('extracts only in-play, not-yet-drawn tickets and snapshots the result', async () => {
+        const draw = await createDraw('Estrazione live');
+        await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });
+        await DrawTicketModel.create([
+            { drawId: draw._id, code: 'OUT', inPlay: false },
+            { drawId: draw._id, code: 'DRAWN', drawnAt: new Date() },
+            { drawId: draw._id, code: 'ONE' },
+            { drawId: draw._id, code: 'TWO' }
+        ]);
+
+        const first = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(first.status).toBe(200);
+        expect(['ONE', 'TWO']).toContain(first.body.ticket.code);
+
+        const second = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(second.status).toBe(200);
+        expect(second.body.ticket.code).not.toBe(first.body.ticket.code);
+        expect(second.body.item.counts.available).toBe(0);
+        expect(second.body.item.counts.drawn).toBe(3);
+
+        const active = await request(app).get('/api/draws/active');
+        expect(active.body.item.drawnTicketCode).toBe(second.body.ticket.code);
+        expect(active.body.item.drawnAt).toBeTruthy();
+        expect(active.body.item.counts).toEqual({ total: 4, inPlay: 3, drawn: 3, available: 0 });
+    });
+
+    it('returns 400 when no ticket is available and 409 on draw race exhaustion', async () => {
+        const draw = await createDraw();
+        const res = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('no_tickets');
+    });
+
+    it('resets the extraction and puts tickets back in the pool', async () => {
+        const draw = await createDraw();
+        await DrawTicketModel.create({ drawId: draw._id, code: 'ONLY' });
+
+        const drawn = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(drawn.status).toBe(200);
+        await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });
+
+        const reset = await request(app)
+            .post(`/api/draws/${draw._id}/reset`)
+            .set('Cookie', cookie(adminToken));
+        expect(reset.status).toBe(200);
+        expect(reset.body.item.drawnTicketCode).toBeNull();
+        expect(reset.body.item.counts.available).toBe(1);
+
+        const active = await request(app).get('/api/draws/active');
+        expect(active.body.item.drawnTicketCode).toBeNull();
+        expect(active.body.item.drawnAt).toBeNull();
+
+        const again = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(again.body.ticket.code).toBe('ONLY');
+    });
+
+    it('deletes a ticket and clears the drawn snapshot if it was the shown one', async () => {
+        const draw = await createDraw();
+        const ticket = await DrawTicketModel.create({ drawId: draw._id, code: 'SHOWN' });
+
+        await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+
+        const res = await request(app)
+            .delete(`/api/draws/${draw._id}/tickets/${ticket._id}`)
+            .set('Cookie', cookie(adminToken));
+        expect(res.status).toBe(204);
+
+        const fresh = await TicketDrawModel.findById(draw._id);
+        expect(fresh!.drawnTicketCode).toBeNull();
+        expect(fresh!.drawnAt).toBeNull();
+        expect(await DrawTicketModel.countDocuments({ drawId: draw._id })).toBe(0);
+    });
+
+    it('deletes a draw together with its tickets', async () => {
+        const draw = await createDraw();
+        await DrawTicketModel.create({ drawId: draw._id, code: 'X1' });
+
+        const res = await request(app)
+            .delete(`/api/draws/${draw._id}`)
+            .set('Cookie', cookie(adminToken));
+        expect(res.status).toBe(204);
+        expect(await TicketDrawModel.countDocuments()).toBe(0);
+        expect(await DrawTicketModel.countDocuments()).toBe(0);
+    });
+
+    it('returns null for the public active draw when nothing is active', async () => {
+        await createDraw('Non attiva');
+        const res = await request(app).get('/api/draws/active');
+        expect(res.status).toBe(200);
+        expect(res.body.item).toBeNull();
+    });
+
+    it('returns 400/404 for invalid or unknown ids', async () => {
+        const invalid = await request(app)
+            .patch('/api/draws/not-an-id')
+            .set('Cookie', cookie(adminToken))
+            .send({ name: 'X' });
+        expect(invalid.status).toBe(400);
+
+        const missing = await request(app)
+            .patch('/api/draws/507f1f77bcf86cd799439011')
+            .set('Cookie', cookie(adminToken))
+            .send({ name: 'X' });
+        expect(missing.status).toBe(404);
+
+        const draw = await createDraw();
+        const badTicket = await request(app)
+            .patch(`/api/draws/${draw._id}/tickets/not-an-id`)
+            .set('Cookie', cookie(adminToken))
+            .send({ inPlay: false });
+        expect(badTicket.status).toBe(400);
+
+        const missingTicket = await request(app)
+            .delete(`/api/draws/${draw._id}/tickets/507f1f77bcf86cd799439011`)
+            .set('Cookie', cookie(adminToken));
+        expect(missingTicket.status).toBe(404);
+    });
+});

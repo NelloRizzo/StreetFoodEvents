@@ -36,6 +36,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   'user-roles': 'Ruoli',
   frames: 'Cornici',
   advertisements: 'Advertisement',
+  draws: 'Estrazioni',
   'usage-contracts': "Contratti d'uso",
   'menu-print': 'Stampa menù',
   cashier: 'Cassa evento',
