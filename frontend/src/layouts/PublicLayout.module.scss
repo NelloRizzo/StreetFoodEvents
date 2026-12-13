@@ -7,7 +7,9 @@
 
 .main {
   flex: 1;
-  padding-bottom: 3.75rem;
+  /* Altezza reale della bottom bar (4.1rem) piu' un margine: con 3.75rem
+     l'ultimo contenuto restava sotto la barra su schermi con safe area. */
+  padding-bottom: 4.5rem;
 }
 
 .footer {

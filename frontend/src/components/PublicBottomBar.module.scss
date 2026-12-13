@@ -6,7 +6,7 @@
   z-index: 30;
   display: flex;
   align-items: stretch;
-  height: 3.75rem;
+  height: 4.1rem;
   padding-bottom: env(safe-area-inset-bottom, 0);
   background: color-mix(in srgb, var(--color-surface-strong, #fffaf2) 85%, transparent);
   border-top: 1px solid var(--color-line);
@@ -43,12 +43,17 @@
   color: var(--color-brand-deep);
   font-weight: 700;
 
+  .tabIcon {
+    background: var(--color-brand-soft);
+    color: var(--color-brand-deep);
+  }
+
   &::after {
     content: '';
     position: absolute;
     top: 0;
-    left: 25%;
-    right: 25%;
+    left: 32%;
+    right: 32%;
     height: 3px;
     background: linear-gradient(90deg, var(--color-brand-deep), var(--color-brand));
     border-radius: 0 0 3px 3px;
@@ -56,8 +61,15 @@
 }
 
 .tabIcon {
-  font-size: 1.2rem;
+  display: grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 1.85rem;
+  border-radius: 0.75rem;
   line-height: 1;
+  transition:
+    background var(--ease-standard),
+    color var(--ease-standard);
 }
 
 .tabLabel {

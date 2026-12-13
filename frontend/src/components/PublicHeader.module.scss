@@ -53,6 +53,39 @@
   color: var(--color-ink-strong);
 }
 
+/* Navigazione di sezione, solo in home e solo da desktop: sul telefono il
+   compito e' della bottom bar e due menu sovrapposti confondono. */
+.nav {
+  display: none;
+  align-items: center;
+  gap: 0.15rem;
+  margin-left: auto;
+  margin-right: 1rem;
+
+  a {
+    padding: 0.45rem 0.8rem;
+    border-radius: var(--radius-pill);
+    color: var(--color-ink-soft);
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition:
+      color var(--ease-standard),
+      background var(--ease-standard);
+
+    &:hover {
+      background: var(--color-brand-soft);
+      color: var(--color-brand-deep);
+    }
+  }
+}
+
+@media (min-width: 64rem) {
+  .nav {
+    display: flex;
+  }
+}
+
 .actions {
   display: flex;
   align-items: center;

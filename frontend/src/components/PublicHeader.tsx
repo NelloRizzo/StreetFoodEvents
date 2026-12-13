@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import { useAuth } from '../features/auth/auth-context'
 import { isCustomersPwa } from '../lib/app-mode'
@@ -16,6 +16,10 @@ export function PublicHeader({ showTracking, trackingEnabled, onToggleTracking }
   const { isAuthenticated, user, logout } = useAuth()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const location = useLocation()
+  /* Solo in home le due sezioni esistono come ancore: su altre pagine i link
+     porterebbero a un id assente e non succederebbe nulla. */
+  const isHome = location.pathname === '/'
 
   /* La PWA clienti non contiene la dashboard operatore (/admin/*): il link
      "Operatore" sparisce e l'avatar porta alla pagina profilo. */
@@ -38,6 +42,13 @@ export function PublicHeader({ showTracking, trackingEnabled, onToggleTracking }
           <span className={styles.brandMark}>SF</span>
           <span className={styles.brandText}>Street Food Events</span>
         </Link>
+
+        {isHome && (
+          <nav className={styles.nav} aria-label="Sezioni della home">
+            <a href="#eventi">Eventi</a>
+            <a href="#come-funziona">Come funziona</a>
+          </nav>
+        )}
 
         <div className={styles.actions} ref={menuRef}>
           {showTracking && (

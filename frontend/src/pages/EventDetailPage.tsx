@@ -270,10 +270,17 @@ export function EventDetailPage() {
                 <img src={event.logo.url} alt={`${event.name} logo`} className={styles.heroLogo} />
               )}
               <div className={styles.heroMeta}>
-                <span className={styles.heroEyebrow}>Evento gastronomico</span>
+                <div className={styles.heroTags}>
+                  <span className={styles.heroEyebrow}>Evento gastronomico</span>
+                  <span
+                    className={`${styles.heroStatus} ${isEventOpen ? styles.heroStatusLive : styles.heroStatusClosed}`}
+                  >
+                    {isEventOpen ? 'In corso' : isEventFinished ? 'Terminato' : 'In programma'}
+                  </span>
+                </div>
                 <h1 className={styles.heroTitle}>{event.name}</h1>
                 <div className={styles.heroInfo}>
-                  <span>
+                  <span className={styles.heroInfoItem}>
                     {new Date(event.startDate).toLocaleDateString('it-IT', {
                       day: 'numeric', month: 'long', year: 'numeric',
                     })}
@@ -282,7 +289,19 @@ export function EventDetailPage() {
                       day: 'numeric', month: 'long', year: 'numeric',
                     })}
                   </span>
-                  <span>{event.location.label}{event.location.city ? `, ${event.location.city}` : ''}</span>
+                  <span className={styles.heroInfoItem}>
+                    {event.location.label}{event.location.city ? `, ${event.location.city}` : ''}
+                  </span>
+                  {stands.length > 0 && (
+                    <span className={styles.heroInfoItem}>
+                      {stands.length} stand
+                    </span>
+                  )}
+                  {reviewsCount > 0 && reviewsSummary?.event.avg != null && (
+                    <span className={styles.heroInfoItem}>
+                      ★ {reviewsSummary.event.avg.toFixed(1)} ({reviewsCount})
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -317,7 +336,7 @@ export function EventDetailPage() {
               </button>
               <Link
                 to={`/events/${eventId}/menu`}
-                className={styles.actionBtnOutline}
+                className={`${styles.actionBtnOutline} ${styles.actionBtnPrimary}`}
                 aria-label="Menù"
                 title="Menù"
               >
@@ -573,6 +592,7 @@ export function EventDetailPage() {
                         ) : null
                       })()}
                     </div>
+                    <span className={styles.standArrow} aria-hidden="true">→</span>
                   </Link>
                 ))}
               </div>

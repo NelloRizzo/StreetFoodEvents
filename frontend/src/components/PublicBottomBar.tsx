@@ -6,6 +6,59 @@ import { isCustomersPwa } from '../lib/app-mode'
 import { Avatar } from './Avatar'
 import styles from './PublicBottomBar.module.scss'
 
+const iconProps = {
+  width: 22,
+  height: 22,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.8,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  'aria-hidden': true,
+}
+
+const HomeIcon = () => (
+  <svg {...iconProps}>
+    <path d="M3 10.5 12 3l9 7.5" />
+    <path d="M5.5 9.5V21h13V9.5" />
+    <path d="M9.75 21v-6h4.5v6" />
+  </svg>
+)
+
+const CalendarIcon = () => (
+  <svg {...iconProps}>
+    <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
+    <path d="M8 3v4M16 3v4M3.5 10h17" />
+    <circle cx="8.5" cy="14" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="14" r="1" fill="currentColor" stroke="none" />
+    <circle cx="15.5" cy="14" r="1" fill="currentColor" stroke="none" />
+  </svg>
+)
+
+const MapIcon = () => (
+  <svg {...iconProps}>
+    <path d="M12 21s6.5-5.6 6.5-10.4A6.5 6.5 0 0 0 5.5 10.6C5.5 15.4 12 21 12 21Z" />
+    <circle cx="12" cy="10.5" r="2.4" />
+  </svg>
+)
+
+const QrIcon = () => (
+  <svg {...iconProps}>
+    <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6" />
+    <rect x="14" y="3.5" width="6.5" height="6.5" rx="1.6" />
+    <rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6" />
+    <path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 20.5h2.5M20.5 14v2.5" />
+  </svg>
+)
+
+const UserIcon = () => (
+  <svg {...iconProps}>
+    <circle cx="12" cy="8.5" r="3.6" />
+    <path d="M5 20.5c1.4-3.2 4-4.8 7-4.8s5.6 1.6 7 4.8" />
+  </svg>
+)
+
 export function PublicBottomBar() {
   const { isAuthenticated, user, logout } = useAuth()
   const location = useLocation()
@@ -42,7 +95,9 @@ export function PublicBottomBar() {
         to="/"
         end
       >
-        <span className={styles.tabIcon}>{'\u{1F3E0}'}</span>
+        <span className={styles.tabIcon}>
+          <HomeIcon />
+        </span>
         <span className={styles.tabLabel}>Home</span>
       </NavLink>
 
@@ -50,15 +105,20 @@ export function PublicBottomBar() {
         className={({ isActive }) => `${styles.tab} ${isActive && location.pathname.startsWith('/events') && !location.pathname.includes('/mappa') && !location.pathname.includes('/ordersqueue') ? styles.tabActive : ''}`}
         to={lastEventId ? `/events/${lastEventId}` : '/'}
       >
-        <span className={styles.tabIcon}>{'\u{1F4C5}'}</span>
+        <span className={styles.tabIcon}>
+          <CalendarIcon />
+        </span>
         <span className={styles.tabLabel}>Eventi</span>
       </NavLink>
 
       <NavLink
         className={({ isActive }) => `${styles.tab} ${isActive ? styles.tabActive : ''}`}
         to={mapPath}
+        end
       >
-        <span className={styles.tabIcon}>{'\u{1F5FA}'}</span>
+        <span className={styles.tabIcon}>
+          <MapIcon />
+        </span>
         <span className={styles.tabLabel}>Mappa</span>
       </NavLink>
 
@@ -67,7 +127,9 @@ export function PublicBottomBar() {
           className={({ isActive }) => `${styles.tab} ${isActive ? styles.tabActive : ''}`}
           to={isAuthenticated ? '/admin/dashboard' : '/login'}
         >
-          <span className={styles.tabIcon}>{'\u{1F4F1}'}</span>
+          <span className={styles.tabIcon}>
+            <QrIcon />
+          </span>
           <span className={styles.tabLabel}>QR</span>
         </NavLink>
       )}
@@ -97,7 +159,9 @@ export function PublicBottomBar() {
                 size="sm"
               />
             ) : (
-              <span className={styles.tabIcon}>{'\u{1F464}'}</span>
+              <span className={styles.tabIcon}>
+                <UserIcon />
+              </span>
             )}
             <span className={styles.tabLabel}>{isAuthenticated ? 'Profilo' : 'Accedi'}</span>
           </button>
