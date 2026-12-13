@@ -133,16 +133,18 @@ export function EventMenuPage() {
 
         <header className={styles.header}>
           <div className={styles.headerLeft}>
-            <div>
+            <div className={styles.headerText}>
               <span className="eyebrow">Menù dell&apos;evento</span>
               <h1 className={styles.title}>{data.event.name}</h1>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.5rem' }}>
+              {/* Moneta sulla fascia notte: gli stili inline con i token di
+                  inchiostro scuro sarebbero invisibili sul fondo verde. */}
+              <p className={styles.currencyRow}>
                 <CurrencyDisplay
                   currencyName={data.event.currencyName}
                   currencySymbol={data.event.currencySymbol}
                 />
-                <span style={{ color: 'var(--color-ink-soft)', fontSize: '0.9rem' }}>{data.event.currencyName}</span>
-              </div>
+                <span className={styles.currencyName}>{data.event.currencyName}</span>
+              </p>
             </div>
           </div>
         </header>

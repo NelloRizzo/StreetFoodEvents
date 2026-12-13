@@ -58,8 +58,11 @@ export function PublicGalleryPage() {
       <div className="page-shell">
         <Link to={`/events/${eventId}`} className="back-link">&larr; Torna all'evento</Link>
 
-        <h1 className={styles.title}>Galleria media</h1>
-        <p className={styles.subtitle}>{eventName}</p>
+        <header className={styles.publicHero}>
+          <span className="eyebrow">Galleria</span>
+          <h1 className={styles.publicTitle}>Galleria media</h1>
+          <p className={styles.publicSubtitle}>{eventName}</p>
+        </header>
 
         <div className={styles.grid}>
           {photos.length === 0 && (
@@ -68,7 +71,7 @@ export function PublicGalleryPage() {
           {photos.map((photo) => (
             <div
               key={photo.id}
-              className={styles.card}
+              className={`${styles.card} ${styles.cardClickable}`}
               onClick={() => setLightboxPhoto(photo)}
             >
               {photo.type === 'video' && photo.video ? (

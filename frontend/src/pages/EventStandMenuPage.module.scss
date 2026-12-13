@@ -13,8 +13,10 @@
 
 .standBarLabel {
   color: var(--color-ink-soft);
-  font-size: 0.85rem;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .standBar {
@@ -30,25 +32,31 @@
   padding: 0.45rem 0.85rem;
   border: 1.5px solid var(--color-line);
   border-radius: var(--radius-pill);
-  background: rgba(255, 250, 242, 0.84);
+  background: var(--color-surface-raised, rgba(255, 250, 242, 0.84));
   color: var(--color-ink-soft);
   font-size: 0.85rem;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
   text-decoration: none;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color var(--ease-standard),
+    background var(--ease-standard),
+    color var(--ease-standard),
+    transform var(--ease-standard);
 }
 
 .standChip:hover {
   border-color: var(--color-brand);
   color: var(--color-ink-strong);
+  transform: translateY(-1px);
 }
 
 .standChipActive {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-deep) 100%);
   color: #fffaf2;
+  box-shadow: 0 6px 16px rgba(141, 63, 23, 0.28);
 }
 
 .standChipActive:hover {
@@ -87,9 +95,10 @@
 }
 
 .coverWrap {
-  border-radius: var(--radius-card);
+  border-radius: clamp(1rem, 2.2vw, 1.5rem);
   overflow: hidden;
   margin-bottom: 1rem;
+  box-shadow: var(--shadow-card);
 }
 
 .cover {
@@ -99,19 +108,36 @@
   object-fit: cover;
 }
 
+/* Intestazione "night market": stessa famiglia visiva dell'hero di home ed
+   evento (fondo verde notte, accento ambra), ma senza cover. Non è un hero a
+   tutta pagina perché qui il contenuto (menù e carrello) è il protagonista:
+   la fascia serve solo a legare la pagina al resto del sito pubblico. */
 .header {
+  position: relative;
+  isolation: isolate;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 1rem;
+  gap: 1.5rem;
+  overflow: hidden;
   margin-bottom: 1.5rem;
+  padding: clamp(1.35rem, 3vw, 2.1rem);
+  border-radius: clamp(1.1rem, 2.5vw, 1.7rem);
+  color: #fff8ee;
+  background:
+    radial-gradient(ellipse 55% 85% at 92% -10%, rgba(244, 201, 120, 0.3), transparent 60%),
+    radial-gradient(ellipse 45% 70% at 0% 0%, rgba(191, 90, 42, 0.42), transparent 66%),
+    linear-gradient(155deg, #204237 0%, #14261f 55%, #0d1a15 100%);
+  box-shadow: var(--shadow-lg);
+  animation: fadeInUp 0.45s ease both;
 }
 
 .headerLeft {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 1.1rem;
   min-width: 0;
+  flex: 1;
 }
 
 /* Il blocco dei nomi occupa TUTTA la larghezza disponibile: senza `flex: 1`
@@ -124,19 +150,25 @@
 }
 
 .logo {
-  width: 4.5rem;
-  height: 4.5rem;
+  width: clamp(4rem, 9vw, 5.2rem);
+  height: clamp(4rem, 9vw, 5.2rem);
+  padding: 0.2rem;
   border-radius: 50%;
-  object-fit: cover;
+  object-fit: contain;
   flex-shrink: 0;
-  border: 2px solid var(--color-line);
-  background: #fffaf2;
+  border: 2px solid rgba(255, 248, 238, 0.35);
+  background: #fff8ee;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
 }
 
 .title {
+  font-family: var(--font-display);
   font-size: clamp(1.8rem, 5vw, 2.8rem);
-  color: var(--color-ink-strong);
-  margin-top: 0.5rem;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  color: #fff8ee;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* Nome dell'evento: riga a se' stante sopra il titolo dello stand.
@@ -144,16 +176,31 @@
    essere una sequenza di parole lunghe senza spazi. */
 .eventTitle {
   margin: 0.4rem 0 0;
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--color-ink-soft);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(255, 248, 238, 0.72);
   overflow-wrap: anywhere;
 }
 
 .slogan {
-  color: var(--color-ink-soft);
+  color: rgba(255, 248, 238, 0.78);
   margin-top: 0.5rem;
   font-size: 1rem;
+}
+
+/* Riga della moneta nell'header del menù d'evento. */
+.currencyRow {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+}
+
+.currencyName {
+  color: rgba(255, 248, 238, 0.72);
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
 .headerActions {
@@ -165,6 +212,15 @@
      Il wrap serve per quando la stella con il conteggio e' lunga. */
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+/* La pillola globale `.eyebrow` ha fondo chiaro e testo scuro: sulla fascia
+   notte sparirebbe. Il selettore composto va scritto con `:global`, altrimenti
+   la classe globale verrebbe hashatta e la regola non aggancerebbe nulla. */
+.header :global(.eyebrow) {
+  border-color: rgba(255, 248, 238, 0.28);
+  background: rgba(255, 248, 238, 0.1);
+  color: #ffd9a0;
 }
 
 /* Riga dei due pulsanti di export, a tutta larghezza e sotto l'header.
@@ -212,23 +268,25 @@
   min-height: 2.5rem;
   padding: 0.5rem 1rem;
   border-radius: var(--radius-pill);
-  background: var(--color-surface-strong);
-  border: 1.5px solid var(--color-line-strong);
-  color: var(--color-ink-strong);
+  background: rgba(255, 248, 238, 0.1);
+  border: 1.5px solid rgba(255, 248, 238, 0.28);
+  color: #fff8ee;
   font-weight: 700;
   font-size: 0.88rem;
   white-space: nowrap;
   text-decoration: none;
-  transition: border-color 0.15s, background 0.15s;
+  backdrop-filter: blur(8px);
+  transition: border-color var(--ease-standard), background var(--ease-standard);
 }
 
 .reviewLink:hover {
-  border-color: var(--color-brand);
-  background: var(--color-surface);
+  border-color: rgba(255, 248, 238, 0.6);
+  background: rgba(255, 248, 238, 0.18);
+  color: #fff;
 }
 
 .reviewStars {
-  color: #f5a623;
+  color: #ffd9a0;
   letter-spacing: 1px;
 }
 
@@ -272,7 +330,20 @@
 
 .desc {
   color: var(--color-ink-soft);
-  line-height: 1.7;
+  font-size: 1rem;
+  line-height: 1.75;
+  max-width: 46rem;
+
+  ul,
+  ol {
+    padding-left: 1.5rem;
+    margin: 0.4rem 0;
+  }
+
+  a {
+    color: var(--color-brand);
+    text-decoration: underline;
+  }
 }
 
 .gallerySection {
@@ -290,13 +361,16 @@
   width: 100%;
   height: 160px;
   object-fit: cover;
-  border-radius: var(--radius-card);
+  border-radius: clamp(0.7rem, 1.6vw, 0.95rem);
   border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-card);
 }
 
 .sectionTitle {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 3vw, 1.65rem);
+  letter-spacing: -0.01em;
   color: var(--color-ink-strong);
-  font-size: 1.3rem;
   margin-bottom: 1rem;
 }
 
@@ -312,15 +386,18 @@
   gap: 1rem;
   padding: 0.85rem 1rem;
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  background: rgba(255, 250, 242, 0.84);
+  border-radius: clamp(0.8rem, 1.8vw, 1.1rem);
+  background: var(--color-surface-raised, rgba(255, 250, 242, 0.84));
   cursor: pointer;
   box-shadow: var(--shadow-card, 0 2px 8px rgba(45, 37, 26, 0.06));
-  transition: transform var(--ease-standard, 180ms ease), box-shadow var(--ease-standard, 180ms ease), border-color var(--ease-standard, 180ms ease);
+  transition:
+    transform var(--ease-standard, 180ms ease),
+    box-shadow var(--ease-standard, 180ms ease),
+    border-color var(--ease-standard, 180ms ease);
 }
 
 .menuCard:hover {
-  border-color: var(--color-brand);
+  border-color: color-mix(in srgb, var(--color-brand), transparent 45%);
   transform: translateY(-2px);
   box-shadow: var(--shadow-card-hover, 0 8px 24px rgba(45, 37, 26, 0.1));
 }
@@ -328,7 +405,7 @@
 .thumb {
   width: 3.25rem;
   height: 3.25rem;
-  border-radius: var(--radius-card);
+  border-radius: 0.8rem;
   object-fit: cover;
   flex-shrink: 0;
   background: #fffaf2;
@@ -337,14 +414,14 @@
 .thumbPlaceholder {
   width: 3.25rem;
   height: 3.25rem;
-  border-radius: var(--radius-card);
-  background: var(--color-surface-soft);
-  color: var(--color-ink-soft);
+  border-radius: 0.8rem;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-deep);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 1.2rem;
-  font-weight: 700;
+  font-weight: 800;
   flex-shrink: 0;
 }
 
@@ -401,9 +478,9 @@
 }
 
 .menuPrice {
-  color: var(--color-ink-strong);
-  font-weight: 700;
-  font-size: 1rem;
+  color: var(--color-brand-deep);
+  font-weight: 800;
+  font-size: 1.05rem;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -437,8 +514,9 @@
   gap: 1rem;
   padding: 1.25rem;
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  background: rgba(255, 250, 242, 0.84);
+  border-radius: clamp(0.9rem, 2vw, 1.3rem);
+  background: var(--color-surface-strong);
+  box-shadow: var(--shadow-md);
   position: sticky;
   top: 6rem;
 }
@@ -607,7 +685,8 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(8, 16, 12, 0.72);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -619,28 +698,32 @@
   display: grid;
   gap: 1rem;
   padding: 1.25rem;
-  border-radius: var(--radius-card);
-  background: var(--color-surface, #fffaf2);
+  border-radius: clamp(1rem, 2.4vw, 1.4rem);
+  background: var(--color-surface-strong, #fffaf2);
   border: 1px solid var(--color-line);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.42);
   width: min(420px, 100%);
   max-height: 90vh;
   overflow: auto;
+  animation: fadeInUp 0.3s ease both;
 }
 
 .productImage {
   width: 100%;
   aspect-ratio: 1 / 1;
   object-fit: cover;
-  border-radius: var(--radius-card);
+  border-radius: 0.9rem;
   background: #fffaf2;
 }
 
 .productImagePlaceholder {
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: var(--radius-card);
-  background: var(--color-surface-soft);
-  color: var(--color-ink-soft);
+  border-radius: 0.9rem;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(244, 201, 120, 0.35), transparent 60%),
+    var(--color-brand-soft);
+  color: var(--color-brand-deep);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -724,4 +807,16 @@
   color: var(--color-ink-soft);
   font-weight: 600;
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header,
+  .productModal {
+    animation: none;
+  }
+
+  .menuCard:hover,
+  .standChip:hover {
+    transform: none;
+  }
 }

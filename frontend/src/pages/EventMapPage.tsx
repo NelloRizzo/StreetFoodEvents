@@ -258,87 +258,90 @@ export function EventMapPage() {
     <div className={styles.page}>
       <div className="page-shell">
         <Link to={`/events/${eventId}`} className="back-link">&larr; Torna all'evento</Link>
-        <h1 className={styles.title}>{event?.name ?? 'Caricamento...'} — Mappa</h1>
-      </div>
 
-      <div className={styles.toolbar}>
-        <select
-          className={styles.toolbarSelect}
-          value={selectedStandId}
-          onChange={(e) => {
-            const id = e.target.value
-            setSelectedStandId(id)
-            const map = mapRef.current
-            if (!map) return
-            if (!id) {
-              const g = markersGroupRef.current
-              if (g) map.fitBounds(g.getBounds().pad(0.15), { maxZoom: 18 })
-              return
-            }
-            const stand = stands.find((s) => s.id === id)
-            if (!stand) return
-            const entry = stand.locations.find((l) => l.eventId === eventId)
-            if (!entry?.location?.coordinates) {
-              // fallback: centra sulla location dell'evento
-              const ec = event?.location?.coordinates?.coordinates
-              if (ec) map.setView([ec[1], ec[0]], 18)
-              return
-            }
-            const [lng, lat] = entry.location.coordinates
-            map.setView([lat, lng], 18)
-            markersGroupRef.current?.eachLayer((layer) => {
-              if (layer instanceof L.Marker) {
-                const ll = layer.getLatLng()
-                if (ll.lat === lat && ll.lng === lng) layer.openPopup()
+        <header className={styles.hero}>
+          <span className="eyebrow">Mappa dell&apos;evento</span>
+          <h1 className={styles.title}>{event?.name ?? 'Caricamento...'}</h1>
+          {event?.location?.label && <p className={styles.subtitle}>{event.location.label}</p>}
+        </header>
+
+        <div className={styles.toolbar}>
+          <select
+            className={styles.toolbarSelect}
+            value={selectedStandId}
+            onChange={(e) => {
+              const id = e.target.value
+              setSelectedStandId(id)
+              const map = mapRef.current
+              if (!map) return
+              if (!id) {
+                const g = markersGroupRef.current
+                if (g) map.fitBounds(g.getBounds().pad(0.15), { maxZoom: 18 })
+                return
               }
-            })
-          }}
-        >
-          <option value="">Tutti gli stand</option>
-          {stands
-            .filter((s) => (s.numbers?.find((n) => n.eventId === eventId)?.showOnMap ?? true))
-            .map((s) => {
-              const number = s.numbers?.find((n) => n.eventId === eventId)?.number ?? null
-              return (
-                <option key={s.id} value={s.id}>{number != null ? `${number}. ` : ''}{s.name}</option>
-              )
-            })}
-        </select>
+              const stand = stands.find((s) => s.id === id)
+              if (!stand) return
+              const entry = stand.locations.find((l) => l.eventId === eventId)
+              if (!entry?.location?.coordinates) {
+                // fallback: centra sulla location dell'evento
+                const ec = event?.location?.coordinates?.coordinates
+                if (ec) map.setView([ec[1], ec[0]], 18)
+                return
+              }
+              const [lng, lat] = entry.location.coordinates
+              map.setView([lat, lng], 18)
+              markersGroupRef.current?.eachLayer((layer) => {
+                if (layer instanceof L.Marker) {
+                  const ll = layer.getLatLng()
+                  if (ll.lat === lat && ll.lng === lng) layer.openPopup()
+                }
+              })
+            }}
+          >
+            <option value="">Tutti gli stand</option>
+            {stands
+              .filter((s) => (s.numbers?.find((n) => n.eventId === eventId)?.showOnMap ?? true))
+              .map((s) => {
+                const number = s.numbers?.find((n) => n.eventId === eventId)?.number ?? null
+                return (
+                  <option key={s.id} value={s.id}>{number != null ? `${number}. ` : ''}{s.name}</option>
+                )
+              })}
+          </select>
 
-        <button
-          className={styles.toolbarBtn}
-          onClick={() => {
-            setSelectedStandId('')
-            const map = mapRef.current
-            const g = markersGroupRef.current
-            if (map && g) map.fitBounds(g.getBounds().pad(0.15), { maxZoom: 18 })
-          }}
-        >
-          🔄 Reset zoom
-        </button>
+          <button
+            className={styles.toolbarBtn}
+            onClick={() => {
+              setSelectedStandId('')
+              const map = mapRef.current
+              const g = markersGroupRef.current
+              if (map && g) map.fitBounds(g.getBounds().pad(0.15), { maxZoom: 18 })
+            }}
+          >
+            🔄 Reset zoom
+          </button>
 
-        {selectedStandId && (() => {
-          const stand = stands.find((s) => s.id === selectedStandId)
-          if (!stand) return null
-          const entry = stand.locations.find((l) => l.eventId === eventId)
-          if (!entry?.location?.coordinates) return null
-          const [lng, lat] = entry.location.coordinates
-          return (
-            <a
-              className={styles.toolbarLink}
-              href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              🗺️ Google Maps
-            </a>
-          )
-        })()}
-      </div>
+          {selectedStandId && (() => {
+            const stand = stands.find((s) => s.id === selectedStandId)
+            if (!stand) return null
+            const entry = stand.locations.find((l) => l.eventId === eventId)
+            if (!entry?.location?.coordinates) return null
+            const [lng, lat] = entry.location.coordinates
+            return (
+              <a
+                className={styles.toolbarLink}
+                href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                🗺️ Google Maps
+              </a>
+            )
+          })()}
+        </div>
 
-      <div ref={mapContainerRef} className={styles.mapContainer} />
+        <div ref={mapContainerRef} className={styles.mapContainer} />
 
-      <div className="page-shell">
         <div className={styles.legend}>
           <span className={styles.legendItem}><span className={styles.eventMarkerSmall}>📍</span> Evento</span>
           <span className={styles.legendItem}><span className={styles.standNumBadge}>1</span> Stand Food &amp; Beverage</span>

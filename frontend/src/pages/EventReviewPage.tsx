@@ -63,8 +63,9 @@ export function EventReviewPage() {
         </Link>
 
         <header className={styles.hero}>
+          <span className="eyebrow">Recensioni</span>
           <h1 className={styles.title}>{event.name}</h1>
-          <p className={styles.subtitle}>Recensioni dell'evento</p>
+          <p className={styles.subtitle}>Recensioni dell&apos;evento</p>
           <div className={styles.summary}>
             <RatingStars value={summary?.event.avg ?? null} size={24} />
             <span className={styles.ratingValue}>{summary?.event.avg ?? '–'}</span>

@@ -19,6 +19,49 @@
   line-height: 1.5;
 }
 
+/* ── Intestazione della GALLERIA PUBBLICA ──
+   Classi separate da `.title`/`.subtitle` perche' lo stesso foglio serve anche
+   la galleria dell'operatore: la' i colori di inchiostro chiari andrebbero
+   bene, qui invece servono su fondo notte. */
+.publicHero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin-bottom: 1.25rem;
+  padding: clamp(1.35rem, 3vw, 2rem);
+  border-radius: clamp(1.1rem, 2.5vw, 1.7rem);
+  color: #fff8ee;
+  background:
+    radial-gradient(ellipse 55% 85% at 92% -10%, rgba(244, 201, 120, 0.3), transparent 60%),
+    radial-gradient(ellipse 45% 70% at 0% 0%, rgba(191, 90, 42, 0.42), transparent 66%),
+    linear-gradient(155deg, #204237 0%, #14261f 55%, #0d1a15 100%);
+  box-shadow: var(--shadow-lg);
+  animation: fadeInUp 0.45s ease both;
+}
+
+/* `:global` perche' `.eyebrow` vive in global.scss e verrebbe hashatta. */
+.publicHero :global(.eyebrow) {
+  border-color: rgba(255, 248, 238, 0.28);
+  background: rgba(255, 248, 238, 0.1);
+  color: #ffd9a0;
+}
+
+.publicTitle {
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 4.5vw, 2.6rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #fff8ee;
+  text-wrap: balance;
+}
+
+.publicSubtitle {
+  color: rgba(255, 248, 238, 0.74);
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -117,16 +160,28 @@
 .card {
   position: relative;
   aspect-ratio: 4 / 3;
-  border-radius: var(--radius-md);
+  border-radius: clamp(0.8rem, 1.8vw, 1.1rem);
   overflow: hidden;
   cursor: default;
   border: 3px solid transparent;
-  transition: border-color 0.2s;
   background: var(--color-surface-soft);
+  box-shadow: var(--shadow-card, 0 2px 8px rgba(45, 37, 26, 0.06));
+  transition:
+    border-color var(--ease-standard, 180ms ease),
+    box-shadow var(--ease-standard, 180ms ease),
+    transform var(--ease-standard, 180ms ease);
 }
 
 .card:hover {
   border-color: var(--color-line-strong);
+  box-shadow: var(--shadow-card-hover, 0 8px 24px rgba(45, 37, 26, 0.1));
+  transform: translateY(-2px);
+}
+
+/* Nella galleria pubblica la card apre il lightbox: il cursore lo deve dire.
+   Nell'area operatore le card servono a selezionare, quindi restano `default`. */
+.cardClickable {
+  cursor: zoom-in;
 }
 
 .card.selected {
@@ -209,9 +264,12 @@
 .empty {
   grid-column: 1 / -1;
   color: var(--color-ink-soft);
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   text-align: center;
-  padding: 3rem 0;
+  padding: 3rem 1rem;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: clamp(0.9rem, 2vw, 1.3rem);
+  background: var(--color-surface-raised, rgba(255, 250, 242, 0.84));
 }
 
 .filters {
@@ -474,4 +532,14 @@
   background: #fff;
   font-size: 0.9rem;
   color: var(--color-ink-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .publicHero {
+    animation: none;
+  }
+
+  .card:hover {
+    transform: none;
+  }
 }

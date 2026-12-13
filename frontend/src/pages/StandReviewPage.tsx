@@ -73,6 +73,7 @@ export function StandReviewPage() {
         </Link>
 
         <header className={styles.hero}>
+          <span className="eyebrow">Recensioni</span>
           <h1 className={styles.title}>{stand.name}</h1>
           <p className={styles.subtitle}>
             Recensioni dello stand — {event.name}
