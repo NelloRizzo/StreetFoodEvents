@@ -7,6 +7,8 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 ## Prossime Implementazioni
 - _(nessuna altra implementazione immediata è stata programmata)_
 
+- **Estrazioni: il visitatore registra il proprio biglietto** (nota supervisore): un utente anonimo deve poter registrare il biglietto della lotteria attiva inserendo il numero. Oggi `/api/draws` è interamente `platform-admin` e l'unica rotta pubblica è `GET /api/draws/active`, che non espone l'elenco dei biglietti: serve una rotta pubblica di registrazione (codice → `DrawTicket` dell'estrazione attiva), una pagina pubblica di inserimento e una decisione su `inPlay` (se il biglietto registrato dal visitatore entra subito in gioco). Da valutare anche l'abuso: il codice è l'unica prova di possesso, quindi serve un limite per dispositivo (es. token in `localStorage`) e la deduplica sul codice già registrato.
+
 
 ## Debiti tecnici noti
 
