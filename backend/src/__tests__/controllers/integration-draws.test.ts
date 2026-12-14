@@ -165,16 +165,42 @@ describe('Integration: draws', () => {
 
         const stored = await DrawTicketModel.find({ drawId: draw._id }).sort({ code: 1 });
         expect(stored.map((t) => t.code)).toEqual(['A1', 'B2']);
-        expect(stored.every((t) => t.inPlay && t.drawnAt === null)).toBe(true);
+        /* Default NON in gioco: l'import non ammette al sorteggio. */
+        expect(stored.every((t) => !t.inPlay && t.drawnAt === null)).toBe(true);
+    });
+
+    it('imports in play only when asked and never changes an existing ticket', async () => {
+        const draw = await createDraw();
+
+        const withInPlay = await request(app)
+            .post(`/api/draws/${draw._id}/tickets`)
+            .set('Cookie', cookie(adminToken))
+            .send({ codes: ['P1'], inPlay: true });
+        expect(withInPlay.status).toBe(201);
+        const inPlay = await DrawTicketModel.findOne({ drawId: draw._id, code: 'P1' });
+        expect(inPlay!.inPlay).toBe(true);
+
+        /* L'admin toglie il biglietto dal gioco, poi reimporta lo stesso
+         * codice con `inPlay: true`: l'upsert non deve toccarlo. */
+        await DrawTicketModel.updateOne({ drawId: draw._id, code: 'P1' }, { inPlay: false });
+        const again = await request(app)
+            .post(`/api/draws/${draw._id}/tickets`)
+            .set('Cookie', cookie(adminToken))
+            .send({ codes: ['P1'], inPlay: true });
+        expect(again.status).toBe(201);
+        expect(again.body.created).toBe(0);
+
+        const fresh = await DrawTicketModel.findOne({ drawId: draw._id, code: 'P1' });
+        expect(fresh!.inPlay).toBe(false);
     });
 
     it('lists tickets with search, filters, pagination and counts', async () => {
         const draw = await createDraw();
         await DrawTicketModel.create([
-            { drawId: draw._id, code: 'AB12' },
-            { drawId: draw._id, code: 'CD34' },
+            { drawId: draw._id, code: 'AB12', inPlay: true },
+            { drawId: draw._id, code: 'CD34', inPlay: true },
             { drawId: draw._id, code: 'EF56', inPlay: false },
-            { drawId: draw._id, code: 'GH78', drawnAt: new Date() }
+            { drawId: draw._id, code: 'GH78', inPlay: true, drawnAt: new Date() }
         ]);
 
         const search = await request(app)
@@ -229,9 +255,9 @@ describe('Integration: draws', () => {
     it('sets in-play only on the selected tickets', async () => {
         const draw = await createDraw();
         const [one, two, three] = await DrawTicketModel.create([
-            { drawId: draw._id, code: 'T1' },
-            { drawId: draw._id, code: 'T2' },
-            { drawId: draw._id, code: 'T3' }
+            { drawId: draw._id, code: 'T1', inPlay: true },
+            { drawId: draw._id, code: 'T2', inPlay: true },
+            { drawId: draw._id, code: 'T3', inPlay: true }
         ]);
 
         const res = await request(app)
@@ -252,9 +278,9 @@ describe('Integration: draws', () => {
         await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });
         await DrawTicketModel.create([
             { drawId: draw._id, code: 'OUT', inPlay: false },
-            { drawId: draw._id, code: 'DRAWN', drawnAt: new Date() },
-            { drawId: draw._id, code: 'ONE' },
-            { drawId: draw._id, code: 'TWO' }
+            { drawId: draw._id, code: 'DRAWN', inPlay: true, drawnAt: new Date() },
+            { drawId: draw._id, code: 'ONE', inPlay: true },
+            { drawId: draw._id, code: 'TWO', inPlay: true }
         ]);
 
         const first = await request(app)
@@ -277,6 +303,121 @@ describe('Integration: draws', () => {
         expect(active.body.item.counts).toEqual({ total: 4, inPlay: 3, drawn: 3, available: 0 });
     });
 
+    it('extracts among all tickets on request, locks the winner and reset keeps it out', async () => {
+        const draw = await createDraw('Estrazione tra tutti');
+        await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });
+        await DrawTicketModel.create([
+            { drawId: draw._id, code: 'IN', inPlay: true },
+            { drawId: draw._id, code: 'OUT', inPlay: false }
+        ]);
+
+        const res = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken))
+            .send({ scope: 'all' });
+        expect(res.status).toBe(200);
+        expect(['IN', 'OUT']).toContain(res.body.ticket.code);
+        expect(res.body.item.drawnScope).toBe('all');
+
+        const winner = await DrawTicketModel.findOne({
+            drawId: draw._id,
+            code: res.body.ticket.code
+        });
+        expect(winner!.drawnAt).toBeTruthy();
+        expect(winner!.inPlay).toBe(false);
+        expect(winner!.userLocked).toBe(true);
+
+        const reset = await request(app)
+            .post(`/api/draws/${draw._id}/reset`)
+            .set('Cookie', cookie(adminToken));
+        expect(reset.status).toBe(200);
+        expect(reset.body.item.drawnScope).toBeNull();
+
+        /* Il reset azzera solo l'esito: il vincente "tra tutti" resta fuori
+         * dal gioco e bloccato, quindi la pagina pubblica non lo riammette. */
+        const afterReset = await DrawTicketModel.findById(winner!._id);
+        expect(afterReset!.drawnAt).toBeNull();
+        expect(afterReset!.inPlay).toBe(false);
+        expect(afterReset!.userLocked).toBe(true);
+
+        const publicRegister = await request(app)
+            .post('/api/draws/register')
+            .send({ code: res.body.ticket.code });
+        expect(publicRegister.status).toBe(409);
+        expect(publicRegister.body.code).toBe('locked');
+
+        const readmit = await request(app)
+            .post(`/api/draws/${draw._id}/tickets/bulk-in-play`)
+            .set('Cookie', cookie(adminToken))
+            .send({ ids: [String(winner!._id)], inPlay: true });
+        expect(readmit.status).toBe(200);
+
+        const fresh = await DrawTicketModel.findById(winner!._id);
+        expect(fresh!.inPlay).toBe(true);
+        expect(fresh!.userLocked).toBe(false);
+    });
+
+    it('registers a ticket from the public page on the active draw only', async () => {
+        const inactive = await createDraw('Vecchia edizione');
+        await DrawTicketModel.create({ drawId: inactive._id, code: 'OLD1' });
+
+        const active = await createDraw('Lotteria attiva');
+        await TicketDrawModel.updateOne({ _id: active._id }, { isActive: true });
+        await DrawTicketModel.create([
+            { drawId: active._id, code: 'AB12' },
+            { drawId: active._id, code: 'DRAWN', drawnAt: new Date() }
+        ]);
+
+        /* Anonimo, minuscolo: il codice viene normalizzato e ammesso. */
+        const first = await request(app).post('/api/draws/register').send({ code: ' ab12 ' });
+        expect(first.status).toBe(200);
+        expect(first.body.status).toBe('registered');
+        expect(first.body.alreadyInPlay).toBe(false);
+        expect(first.body.item.code).toBe('AB12');
+
+        const again = await request(app).post('/api/draws/register').send({ code: 'AB12' });
+        expect(again.status).toBe(200);
+        expect(again.body.status).toBe('already_in_play');
+        expect(again.body.alreadyInPlay).toBe(true);
+
+        const drawn = await request(app).post('/api/draws/register').send({ code: 'DRAWN' });
+        expect(drawn.status).toBe(409);
+        expect(drawn.body.code).toBe('drawn');
+
+        const invalid = await request(app).post('/api/draws/register').send({ code: '   ' });
+        expect(invalid.status).toBe(400);
+        expect(invalid.body.code).toBe('invalid_code');
+
+        /* Un codice di un'estrazione non attiva non esiste per il pubblico. */
+        await TicketDrawModel.updateOne({ _id: active._id }, { isActive: false });
+        await TicketDrawModel.updateOne({ _id: inactive._id }, { isActive: true });
+
+        const unknown = await request(app).post('/api/draws/register').send({ code: 'AB12' });
+        expect(unknown.status).toBe(404);
+        expect(unknown.body.code).toBe('not_found');
+
+        await TicketDrawModel.updateOne({ _id: inactive._id }, { isActive: false });
+        const noActive = await request(app).post('/api/draws/register').send({ code: 'OLD1' });
+        expect(noActive.status).toBe(404);
+        expect(noActive.body.code).toBe('no_active_draw');
+    });
+
+    it('serves the lottery QR only to platform admins', async () => {
+        const anonymous = await request(app).get('/api/draws/qrcode');
+        expect(anonymous.status).toBe(401);
+
+        const forbidden = await request(app)
+            .get('/api/draws/qrcode')
+            .set('Cookie', cookie(userToken));
+        expect(forbidden.status).toBe(403);
+
+        const res = await request(app)
+            .get('/api/draws/qrcode')
+            .set('Cookie', cookie(adminToken));
+        expect(res.status).toBe(200);
+        expect(res.body.qrCode.startsWith('data:image/png;base64,')).toBe(true);
+    });
+
     it('returns 400 when no ticket is available and 409 on draw race exhaustion', async () => {
         const draw = await createDraw();
         const res = await request(app)
@@ -288,7 +429,7 @@ describe('Integration: draws', () => {
 
     it('resets the extraction and puts tickets back in the pool', async () => {
         const draw = await createDraw();
-        await DrawTicketModel.create({ drawId: draw._id, code: 'ONLY' });
+        await DrawTicketModel.create({ drawId: draw._id, code: 'ONLY', inPlay: true });
 
         const drawn = await request(app)
             .post(`/api/draws/${draw._id}/draw`)
@@ -315,7 +456,11 @@ describe('Integration: draws', () => {
 
     it('deletes a ticket and clears the drawn snapshot if it was the shown one', async () => {
         const draw = await createDraw();
-        const ticket = await DrawTicketModel.create({ drawId: draw._id, code: 'SHOWN' });
+        const ticket = await DrawTicketModel.create({
+            drawId: draw._id,
+            code: 'SHOWN',
+            inPlay: true
+        });
 
         await request(app)
             .post(`/api/draws/${draw._id}/draw`)

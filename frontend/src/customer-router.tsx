@@ -35,6 +35,7 @@ import { StandTrackingPage } from './pages/StandTrackingPage'
 import { AliasRedirectPage } from './pages/AliasRedirectPage'
 import { ActivationPage } from './pages/ActivationPage'
 import { AdhesionFormPublicPage } from './pages/AdhesionFormPublicPage'
+import { LotteryPage } from './pages/LotteryPage'
 
 /* Customers PWA — public-facing routes only (no admin / cashier / station).
    Same origin (same origin repo), served at /customers/, installable + offline
@@ -56,6 +57,7 @@ export const customerRouter = createBrowserRouter(
       children: [
         { index: true, element: <HomePage /> },
         { path: 'platform', element: <PlatformPage /> },
+        { path: 'lotteria', element: <LotteryPage /> },
         { path: 'login', element: <LoginPage /> },
         { path: 'register', element: <RegisterPage /> },
         { path: 'profilo', element: <ProfilePage /> },

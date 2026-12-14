@@ -32,6 +32,14 @@ const ticketDrawSchema = new Schema(
         drawnAt: {
             type: Date,
             default: null
+        },
+        /* Da dove e' uscito l'ultimo biglietto: solo fra quelli in gioco
+         * ('inPlay') oppure fra tutti ('all'). Lo snapshot serve alla
+         * slideshow e al pannello admin per dire "estratto tra tutti". */
+        drawnScope: {
+            type: String,
+            enum: ['inPlay', 'all'],
+            default: null
         }
     },
     {

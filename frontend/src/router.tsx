@@ -52,6 +52,7 @@ import { SlideshowPage } from './pages/SlideshowPage'
 import { FramesPage } from './pages/FramesPage'
 import { AdvertisementsPage } from './pages/AdvertisementsPage'
 import { TicketDrawsPage } from './pages/TicketDrawsPage'
+import { LotteryPage } from './pages/LotteryPage'
 import { BlogListPage } from './pages/BlogListPage'
 import { BlogPostPage } from './pages/BlogPostPage'
 import { BlogManagePage } from './pages/BlogManagePage'
@@ -99,6 +100,7 @@ export const router = createBrowserRouter([
       { path: 'blog', element: <BlogListPage /> },
       { path: 'blog/:slug', element: <BlogPostPage /> },
       { path: 'platform', element: <PlatformPage /> },
+      { path: 'lotteria', element: <LotteryPage /> },
       { path: 'login', element: <LoginPage /> },
       { path: 'register', element: <RegisterPage /> },
       { path: 'events/:eventId', element: <EventDetailPage /> },

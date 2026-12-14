@@ -18,6 +18,7 @@ const draw: TicketDraw = {
   drawnTicketId: null,
   drawnTicketCode: null,
   drawnAt: null,
+  drawnScope: null,
   counts,
   createdAt: '2026-12-01T00:00:00.000Z',
 }
@@ -27,6 +28,7 @@ const ticket = (id: string, code: string): DrawTicket => ({
   code,
   inPlay: true,
   drawnAt: null,
+  userLocked: false,
   createdAt: '2026-12-01T00:00:00.000Z',
 })
 
@@ -114,13 +116,22 @@ describe('TicketDrawsPage', () => {
     render(<TicketDrawsPage />)
     await screen.findByText('AB12')
 
-    fireEvent.click(screen.getByRole('button', { name: /Estrai biglietto/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Estrai tra i biglietti in gioco/ }))
 
-    await waitFor(() => expect(extractDrawTicket).toHaveBeenCalledWith('d1'))
+    await waitFor(() => expect(extractDrawTicket).toHaveBeenCalledWith('d1', 'inPlay'))
     expect(await screen.findByText('AB12', { selector: 'strong' })).toBeInTheDocument()
   })
 
-  it('invia i biglietti inseriti a mano', async () => {
+  it('estrae tra tutti i biglietti quando richiesto', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Estrai tra tutti i biglietti' }))
+
+    await waitFor(() => expect(extractDrawTicket).toHaveBeenCalledWith('d1', 'all'))
+  })
+
+  it('invia i biglietti inseriti a mano fuori dal sorteggio', async () => {
     render(<TicketDrawsPage />)
     await screen.findByText('AB12')
 
@@ -129,6 +140,19 @@ describe('TicketDrawsPage', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Aggiungi biglietti' }))
 
-    await waitFor(() => expect(addDrawTickets).toHaveBeenCalledWith('d1', ['X1', 'X2']))
+    await waitFor(() => expect(addDrawTickets).toHaveBeenCalledWith('d1', ['X1', 'X2'], false))
+  })
+
+  it('puo importare subito in gioco con la spunta', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.click(screen.getByLabelText('Metti subito in gioco'))
+    fireEvent.change(screen.getByLabelText(/Biglietti manuali/), {
+      target: { value: 'X1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Aggiungi biglietti' }))
+
+    await waitFor(() => expect(addDrawTickets).toHaveBeenCalledWith('d1', ['X1'], true))
   })
 })

@@ -15,16 +15,28 @@ const drawTicketSchema = new Schema(
             uppercase: true,
             maxlength: 64
         },
-        /* "in gioco": solo i biglietti in gioco concorrono all'estrazione. */
+        /* "in gioco": solo i biglietti in gioco concorrono all'estrazione.
+         * Default NON in gioco: un biglietto importato non entra nel
+         * sorteggio finché qualcuno (visitatore dalla pagina pubblica o
+         * admin con "Metti in gioco") non lo ammette. Il default sicuro
+         * evita di estrarre biglietti mai distribuiti. */
         inPlay: {
             type: Boolean,
-            default: true
+            default: false
         },
         /* Valorizzato quando il biglietto viene estratto: non torna nel
          * sorteggio finché l'estrazione non viene azzerata. */
         drawnAt: {
             type: Date,
             default: null
+        },
+        /* Blocco del visitatore: il biglietto e' uscito da "Estrai tra tutti
+         * i biglietti" (quindi anche senza essere stato ammesso al sorteggio).
+         * La registrazione pubblica non puo' rimetterlo in gioco; solo un
+         * admin con "Metti in gioco" azzera questo flag. */
+        userLocked: {
+            type: Boolean,
+            default: false
         }
     },
     {

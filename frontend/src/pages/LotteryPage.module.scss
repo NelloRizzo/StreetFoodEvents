@@ -1,0 +1,282 @@
+/* Pagina pubblica della lotteria: stesso linguaggio "night market" delle altre
+   pagine pubbliche (hero scuro, card chiare), ma con un'attenzione in più al
+   codice del biglietto, che è il contenuto che la gente viene a cercare. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.5rem 0 3rem;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: clamp(1.4rem, 3.2vw, 2.2rem);
+  border-radius: clamp(1.1rem, 2.5vw, 1.7rem);
+  color: #fff8ee;
+  background:
+    radial-gradient(ellipse 55% 85% at 92% -10%, rgba(244, 201, 120, 0.32), transparent 60%),
+    radial-gradient(ellipse 45% 70% at 0% 0%, rgba(191, 90, 42, 0.45), transparent 66%),
+    linear-gradient(155deg, #204237 0%, #14261f 55%, #0d1a15 100%);
+  box-shadow: var(--shadow-lg);
+  animation: fadeInUp 0.45s ease both;
+}
+
+/* Sulla fascia notte la pillola globale ha fondo chiaro e testo scuro:
+   `:global` perché `.eyebrow` vive in global.scss. */
+.hero :global(.eyebrow) {
+  border-color: rgba(255, 248, 238, 0.28);
+  background: rgba(255, 248, 238, 0.1);
+  color: #ffd9a0;
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 4.5vw, 2.6rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #fff8ee;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.subtitle {
+  max-width: 62ch;
+  color: rgba(255, 248, 238, 0.76);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.heroMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  margin-top: 0.3rem;
+  font-size: 0.85rem;
+  color: rgba(255, 248, 238, 0.82);
+}
+
+.heroMeta strong {
+  color: #ffd9a0;
+}
+
+.card {
+  padding: clamp(1.1rem, 2.5vw, 1.6rem);
+  border: 1px solid var(--color-line);
+  border-radius: clamp(1rem, 2vw, 1.4rem);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.cardTitle {
+  margin-bottom: 0.4rem;
+  font-size: clamp(1.15rem, 2.4vw, 1.45rem);
+  font-weight: 800;
+  color: var(--color-ink-strong);
+  letter-spacing: -0.01em;
+}
+
+.cardText {
+  max-width: 68ch;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--color-ink-soft);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 1rem;
+}
+
+.field {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.inputRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-strong);
+  color: var(--color-ink-strong);
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 1px;
+}
+
+.submitBtn {
+  flex: 0 1 auto;
+  min-height: 2.9rem;
+  padding: 0.7rem 1.5rem;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, #bf5a2a, #8d3f17);
+  color: #fffaf2;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+}
+
+.submitBtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+  box-shadow: none;
+}
+
+.feedback {
+  margin-top: 0.85rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-card);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.feedbackSuccess {
+  background: rgba(43, 138, 74, 0.14);
+  border: 1px solid rgba(43, 138, 74, 0.4);
+  color: #226b3a;
+}
+
+.feedbackInfo {
+  background: rgba(38, 65, 55, 0.07);
+  border: 1px solid var(--color-line-strong);
+  color: var(--color-ink);
+}
+
+.feedbackError {
+  background: rgba(192, 57, 43, 0.1);
+  border: 1px solid rgba(192, 57, 43, 0.38);
+  color: #8f1d1d;
+}
+
+.myTickets {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px dashed var(--color-line-strong);
+}
+
+.myTicketsTitle {
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.ticketList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ticketItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-strong);
+}
+
+.ticketCode {
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  color: var(--color-ink-strong);
+}
+
+.pill {
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.pillInPlay {
+  background: rgba(43, 138, 74, 0.16);
+  color: #226b3a;
+}
+
+.pillDrawn {
+  background: var(--color-highlight);
+  color: var(--color-ink-strong);
+}
+
+.smallNote {
+  margin-top: 0.6rem;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--color-ink-soft);
+}
+
+.resultCard {
+  border-color: var(--color-brand);
+  background:
+    radial-gradient(ellipse 70% 120% at 100% 0%, rgba(244, 201, 120, 0.35), transparent 60%),
+    var(--color-surface-raised);
+}
+
+.drawnCode {
+  display: block;
+  margin: 0.5rem 0 0.35rem;
+  font-family: var(--font-mono);
+  font-size: clamp(2rem, 7vw, 3.4rem);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--color-brand-deep);
+  overflow-wrap: anywhere;
+}
+
+/* Caret della rivelazione lettera per lettera: stessa convenzione del
+   componente DrawReveal usato in slideshow. */
+.drawnCode[data-typing='true']::after {
+  content: '▌';
+  animation: blink 0.9s steps(1) infinite;
+  color: var(--color-brand);
+}
+
+.drawnMeta {
+  font-size: 0.85rem;
+  color: var(--color-ink-soft);
+}
+
+@media (max-width: 35rem) {
+  .inputRow {
+    flex-direction: column;
+  }
+
+  .submitBtn {
+    width: 100%;
+  }
+}

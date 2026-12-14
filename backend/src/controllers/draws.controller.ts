@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
+import * as qrcode from 'qrcode';
 
 import { DrawTicketModel } from '../models/draw-ticket.model';
 import { TicketDrawModel } from '../models/ticket-draw.model';
@@ -84,6 +85,7 @@ function toDrawResponse(draw: InstanceType<typeof TicketDrawModel>, counts: Draw
         drawnTicketId: draw.drawnTicketId ? String(draw.drawnTicketId) : null,
         drawnTicketCode: draw.drawnTicketCode,
         drawnAt: draw.drawnAt,
+        drawnScope: draw.drawnScope,
         counts,
         createdAt: draw.createdAt
     };
@@ -95,6 +97,7 @@ function toTicketResponse(ticket: InstanceType<typeof DrawTicketModel>) {
         code: ticket.code,
         inPlay: ticket.inPlay,
         drawnAt: ticket.drawnAt,
+        userLocked: ticket.userLocked,
         createdAt: ticket.createdAt
     };
 }
@@ -197,6 +200,7 @@ export async function getActiveDraw(_req: Request, res: Response) {
             date: draw.date,
             drawnTicketCode: draw.drawnTicketCode,
             drawnAt: draw.drawnAt,
+            drawnScope: draw.drawnScope,
             counts
         }
     });
@@ -313,7 +317,10 @@ export async function createTickets(req: Request, res: Response) {
     if (codes.length === 0) {
         return res.status(400).json({ message: 'Inserisci almeno un biglietto valido' });
     }
-    const inPlay = typeof req.body.inPlay === 'boolean' ? req.body.inPlay : true;
+    /* Default NON in gioco: con la registrazione del visitatore l'import non
+     * deve ammettere tutti al sorteggio. L'admin puo' chiedere `inPlay: true`
+     * per l'uso senza registrazione (checkbox "Metti subito in gioco"). */
+    const inPlay = typeof req.body.inPlay === 'boolean' ? req.body.inPlay : false;
 
     /* bulkWrite con upsert: i codici già presenti restano intatti (un
      * biglietto già estratto non torna disponibile solo perché lo si
@@ -350,7 +357,9 @@ export async function bulkSetInPlay(req: Request, res: Response) {
     }
     const result = await DrawTicketModel.updateMany(
         { drawId: draw._id, _id: { $in: validIds } },
-        { inPlay: req.body.inPlay }
+        req.body.inPlay
+            ? { inPlay: true, userLocked: false }
+            : { inPlay: false }
     );
     return res.status(200).json({ updated: result.modifiedCount });
 }
@@ -380,6 +389,9 @@ export async function updateTicket(req: Request, res: Response) {
     }
     if (typeof req.body.inPlay === 'boolean') {
         ticket.inPlay = req.body.inPlay;
+        /* "Metti in gioco" in admin e' la riammissione del biglietto
+         * bloccato: e' l'unico modo per azzerare `userLocked`. */
+        if (req.body.inPlay) ticket.userLocked = false;
     }
     await ticket.save();
     return res.status(200).json({ item: toTicketResponse(ticket) });
@@ -404,6 +416,7 @@ export async function deleteTicket(req: Request, res: Response) {
         draw.drawnTicketId = null;
         draw.drawnTicketCode = null;
         draw.drawnAt = null;
+        draw.drawnScope = null;
         await draw.save();
     }
     return res.status(204).send();
@@ -415,14 +428,23 @@ export async function extractTicket(req: Request, res: Response) {
     const draw = await findDrawOrRespond(req.params.drawId, res);
     if (!draw) return;
 
+    /* `scope: 'all'` pesca anche fra i biglietti non in gioco: il vincente
+     * viene tolto dal gioco e bloccato (`userLocked`), cosi' nessun visitatore
+     * puo' rimetterlo in gioco. Il default resta `inPlay` per compatibilita'. */
+    const scope: 'inPlay' | 'all' = req.body?.scope === 'all' ? 'all' : 'inPlay';
+
     const now = new Date();
     for (let attempt = 0; attempt < DRAW_ATTEMPTS; attempt += 1) {
-        const filter = { drawId: draw._id, inPlay: true, drawnAt: null };
+        const filter: Record<string, unknown> = { drawId: draw._id, drawnAt: null };
+        if (scope === 'inPlay') filter.inPlay = true;
         const count = await DrawTicketModel.countDocuments(filter);
         if (count === 0) {
             return res.status(400).json({
                 code: 'no_tickets',
-                message: 'Nessun biglietto disponibile da estrarre'
+                message:
+                    scope === 'all'
+                        ? 'Nessun biglietto disponibile da estrarre'
+                        : 'Nessun biglietto in gioco da estrarre'
             });
         }
         const offset = Math.floor(Math.random() * count);
@@ -435,7 +457,9 @@ export async function extractTicket(req: Request, res: Response) {
          * concorrenti assegnino lo stesso biglietto. */
         const updated = await DrawTicketModel.findOneAndUpdate(
             { _id: candidate._id, drawnAt: null },
-            { drawnAt: now },
+            scope === 'all'
+                ? { drawnAt: now, inPlay: false, userLocked: true }
+                : { drawnAt: now },
             { new: true }
         );
         if (!updated) continue;
@@ -443,6 +467,7 @@ export async function extractTicket(req: Request, res: Response) {
         draw.drawnTicketId = updated._id;
         draw.drawnTicketCode = updated.code;
         draw.drawnAt = now;
+        draw.drawnScope = scope;
         await draw.save();
 
         const counts = await getDrawCounts(draw._id);
@@ -455,14 +480,90 @@ export async function extractTicket(req: Request, res: Response) {
     return res.status(409).json({ message: 'Estrazione in corso, riprova' });
 }
 
+/* Registrazione pubblica del biglietto: ammette al sorteggio un codice gia'
+ * importato nell'estrazione attiva. Non crea biglietti e non lega identita':
+ * registrare il codice altrui ammette il *suo* biglietto, non da' vantaggio. */
+export async function registerTicket(req: Request, res: Response) {
+    const code = normalizeCode(req.body?.code);
+    if (!code) {
+        return res.status(400).json({
+            code: 'invalid_code',
+            message: 'Inserisci un codice biglietto valido.'
+        });
+    }
+
+    const draw = await TicketDrawModel.findOne({ isActive: true }).sort({ updatedAt: -1 });
+    if (!draw) {
+        return res.status(404).json({
+            code: 'no_active_draw',
+            message: 'Nessuna lotteria attiva al momento.'
+        });
+    }
+
+    const ticket = await DrawTicketModel.findOne({ drawId: draw._id, code });
+    if (!ticket) {
+        return res.status(404).json({
+            code: 'not_found',
+            message: 'Codice non trovato. Controlla il numero del biglietto.'
+        });
+    }
+    if (ticket.drawnAt) {
+        return res.status(409).json({
+            code: 'drawn',
+            message: 'Questo biglietto risulta gia\' estratto.'
+        });
+    }
+    if (ticket.userLocked) {
+        return res.status(409).json({
+            code: 'locked',
+            message: 'Biglietto riservato all\'organizzazione: rivolgiti allo stand.'
+        });
+    }
+
+    if (ticket.inPlay) {
+        return res.status(200).json({
+            status: 'already_in_play',
+            alreadyInPlay: true,
+            item: { id: ticket._id.toString(), code: ticket.code }
+        });
+    }
+
+    ticket.inPlay = true;
+    await ticket.save();
+    return res.status(200).json({
+        status: 'registered',
+        alreadyInPlay: false,
+        item: { id: ticket._id.toString(), code: ticket.code }
+    });
+}
+
+/* QR della pagina pubblica /lotteria: stampato dal pannello admin. */
+export async function drawQrCode(req: Request, res: Response) {
+    const origin = req.headers.origin ?? `${req.protocol}://${req.headers.host}`;
+    const url = `${origin}/lotteria`;
+    const qrDataUrl = await qrcode.toDataURL(url, {
+        width: 400,
+        margin: 2,
+        color: {
+            dark: '#264137',
+            light: '#ffffff'
+        }
+    });
+    return res.status(200).json({ qrCode: qrDataUrl });
+}
+
 export async function resetDraw(req: Request, res: Response) {
     const draw = await findDrawOrRespond(req.params.drawId, res);
     if (!draw) return;
 
+    /* Azzera solo l'esito: `inPlay` e `userLocked` restano com'erano. I
+     * vincenti normali erano in gioco e tornano disponibili; quelli usciti
+     * "tra tutti" restano fuori e bloccati finche' l'admin non li riammette. */
     await DrawTicketModel.updateMany({ drawId: draw._id }, { drawnAt: null });
     draw.drawnTicketId = null;
     draw.drawnTicketCode = null;
     draw.drawnAt = null;
+    draw.drawnScope = null;
     await draw.save();
 
     const counts = await getDrawCounts(draw._id);

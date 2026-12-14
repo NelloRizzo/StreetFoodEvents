@@ -399,7 +399,11 @@ export function SlideshowPage() {
                   <h2 className={styles.drawName}>{draw.name}</h2>
                   <span className={styles.drawDate}>{formatDrawDate(draw.date)}</span>
                   <span className={styles.drawLabel}>
-                    {draw.drawnTicketCode ? 'Biglietto estratto' : 'In attesa dell\'estrazione'}
+                    {draw.drawnTicketCode
+                      ? draw.drawnScope === 'all'
+                        ? 'Biglietto estratto tra tutti'
+                        : 'Biglietto estratto'
+                      : 'In attesa dell\'estrazione'}
                   </span>
                   {draw.drawnTicketCode ? (
                     <DrawReveal

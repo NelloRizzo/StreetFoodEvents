@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { ConfirmModal } from '../components/ConfirmModal'
+import { QRCodeDownload } from '../components/QRCodeDownload'
 import {
   addDrawTickets,
   createDraw,
@@ -14,6 +15,7 @@ import {
   updateDraw,
   updateDrawTicket,
   type DrawCounts,
+  type DrawScope,
   type DrawTicket,
   type TicketDraw,
   type TicketFilter,
@@ -79,6 +81,7 @@ export function TicketDrawsPage() {
   const [loadingTickets, setLoadingTickets] = useState(false)
 
   const [manualCodes, setManualCodes] = useState('')
+  const [importInPlay, setImportInPlay] = useState(false)
   const [adding, setAdding] = useState(false)
   const [uploadInfo, setUploadInfo] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -88,7 +91,9 @@ export function TicketDrawsPage() {
   const [deleteTicketTarget, setDeleteTicketTarget] = useState<DrawTicket | null>(null)
 
   const [extracting, setExtracting] = useState(false)
-  const [lastResult, setLastResult] = useState<{ code: string; at: string } | null>(null)
+  const [lastResult, setLastResult] = useState<{ code: string; at: string; scope: DrawScope } | null>(
+    null,
+  )
   const [resetConfirm, setResetConfirm] = useState(false)
   const [modal, setModal] = useState<ModalState>({ open: false, variant: 'alert', title: '', message: '' })
 
@@ -102,7 +107,11 @@ export function TicketDrawsPage() {
      dell'estrazione appena fatta (risposta già in mano, nessuna fetch). */
   const drawnInfo = lastResult
     ?? (selectedDraw?.drawnTicketCode
-      ? { code: selectedDraw.drawnTicketCode, at: selectedDraw.drawnAt ?? '' }
+      ? {
+          code: selectedDraw.drawnTicketCode,
+          at: selectedDraw.drawnAt ?? '',
+          scope: selectedDraw.drawnScope ?? 'inPlay',
+        }
       : null)
 
   const showAlert = (title: string, message: string) =>
@@ -239,9 +248,9 @@ export function TicketDrawsPage() {
     if (!selectedDrawId || codes.length === 0 || adding) return
     setAdding(true)
     try {
-      const res = await addDrawTickets(selectedDrawId, codes)
+      const res = await addDrawTickets(selectedDrawId, codes, importInPlay)
       setUploadInfo(
-        `${source}: ${res.created} aggiunti, ${res.skipped} scartati o già presenti (${res.total} righe lette).`,
+        `${source}: ${res.created} aggiunti ${importInPlay ? 'in gioco' : 'non in gioco'}, ${res.skipped} scartati o già presenti (${res.total} righe lette).`,
       )
       setManualCodes('')
       await loadTickets(selectedDrawId)
@@ -355,12 +364,16 @@ export function TicketDrawsPage() {
     }
   }
 
-  const handleExtract = async () => {
+  const handleExtract = async (scope: DrawScope) => {
     if (!selectedDrawId || extracting) return
     setExtracting(true)
     try {
-      const res = await extractDrawTicket(selectedDrawId)
-      setLastResult({ code: res.ticket.code, at: res.item.drawnAt ?? new Date().toISOString() })
+      const res = await extractDrawTicket(selectedDrawId, scope)
+      setLastResult({
+        code: res.ticket.code,
+        at: res.item.drawnAt ?? new Date().toISOString(),
+        scope,
+      })
       await loadTickets(selectedDrawId)
       refreshDrawsSilently()
     } catch (error) {
@@ -398,9 +411,16 @@ export function TicketDrawsPage() {
             <p className={styles.subtitle}>
               Estrazioni trasversali (non legate a un evento). Il pannello della slideshow mostra
               l&apos;estrazione <strong>attiva</strong> e il biglietto estratto, rivelato lettera per
-              lettera. Solo i biglietti <strong>in gioco</strong> concorrono all&apos;estrazione.
+              lettera. I biglietti importati restano <strong>non in gioco</strong> finché il
+              visitatore non registra il proprio codice dalla pagina <code>/lotteria</code> oppure
+              l&apos;admin non li ammette con <strong>Metti in gioco</strong>.
             </p>
           </div>
+          <QRCodeDownload
+            apiPath="/draws/qrcode"
+            fileName="lotteria-qr"
+            label="QR pagina lotteria"
+          />
         </div>
 
         <section className={styles.section}>
@@ -486,21 +506,37 @@ export function TicketDrawsPage() {
                     </div>
                   </div>
                   <div className={styles.extractBox}>
-                    <button
-                      className={styles.extractBtn}
-                      onClick={handleExtract}
-                      disabled={extracting || counts.available === 0}
-                      title={
-                        counts.available === 0
-                          ? 'Nessun biglietto in gioco disponibile'
-                          : 'Estrai un biglietto'
-                      }
-                    >
-                      {extracting ? 'Estrazione...' : '\u{1F3B2} Estrai biglietto'}
-                    </button>
+                    <div className={styles.extractActions}>
+                      <button
+                        className={styles.extractBtn}
+                        onClick={() => handleExtract('inPlay')}
+                        disabled={extracting || counts.available === 0}
+                        title={
+                          counts.available === 0
+                            ? 'Nessun biglietto in gioco disponibile'
+                            : 'Estrai un biglietto fra quelli in gioco'
+                        }
+                      >
+                        {extracting ? 'Estrazione...' : '\u{1F3B2} Estrai tra i biglietti in gioco'}
+                      </button>
+                      <button
+                        className={styles.allExtractBtn}
+                        onClick={() => handleExtract('all')}
+                        disabled={extracting || counts.total - counts.drawn === 0}
+                        title={
+                          counts.total - counts.drawn === 0
+                            ? 'Tutti i biglietti sono già stati estratti'
+                            : 'Estrai anche fra i biglietti non in gioco (il vincente resta riservato all’organizzazione)'
+                        }
+                      >
+                        Estrai tra tutti i biglietti
+                      </button>
+                    </div>
                     {drawnInfo && (
                       <div className={styles.lastResult}>
-                        <span className={styles.lastResultLabel}>Ultimo estratto</span>
+                        <span className={styles.lastResultLabel}>
+                          Ultimo estratto{drawnInfo.scope === 'all' ? ' · tra tutti' : ''}
+                        </span>
                         <strong className={styles.lastResultCode}>{drawnInfo.code}</strong>
                         <span className={styles.lastResultAt}>{formatDateTime(drawnInfo.at)}</span>
                       </div>
@@ -509,7 +545,7 @@ export function TicketDrawsPage() {
                       className={styles.ghostBtn}
                       onClick={() => setResetConfirm(true)}
                       disabled={counts.drawn === 0}
-                      title="Rimette in gioco tutti i biglietti estratti"
+                      title="Rimette in gioco i biglietti estratti normalmente; quelli usciti «tra tutti» restano riservati all'organizzazione"
                     >
                       Azzera estrazione
                     </button>
@@ -545,7 +581,20 @@ export function TicketDrawsPage() {
                         disabled={adding}
                       />
                     </label>
+                    <label className={styles.inPlayToggle}>
+                      <input
+                        type="checkbox"
+                        checked={importInPlay}
+                        onChange={(e) => setImportInPlay(e.target.checked)}
+                      />
+                      Metti subito in gioco
+                    </label>
                   </div>
+                  <p className={styles.importHint}>
+                    Senza la spunta i biglietti restano fuori dal sorteggio finché il visitatore non
+                    registra il codice dalla pagina pubblica (o l&apos;admin non preme «Metti in
+                    gioco»).
+                  </p>
                   {uploadInfo && <p className={styles.uploadInfo}>{uploadInfo}</p>}
                 </div>
 
@@ -638,13 +687,29 @@ export function TicketDrawsPage() {
                             {ticket.drawnAt && (
                               <span className={`${styles.pill} ${styles.pillDrawn}`}>Estratto</span>
                             )}
+                            {ticket.userLocked && (
+                              <span
+                                className={`${styles.pill} ${styles.pillLocked}`}
+                                title="Riservato all'organizzazione: solo un admin può rimetterlo in gioco"
+                              >
+                                Solo admin
+                              </span>
+                            )}
                           </td>
                           <td className={styles.dateCell}>{formatDateTime(ticket.drawnAt)}</td>
                           <td className={styles.actionsCell}>
                             <button className={styles.ghostBtn} onClick={() => openEditTicket(ticket)}>
                               Modifica
                             </button>
-                            <button className={styles.ghostBtn} onClick={() => handleToggleTicketInPlay(ticket)}>
+                            <button
+                              className={styles.ghostBtn}
+                              onClick={() => handleToggleTicketInPlay(ticket)}
+                              title={
+                                ticket.userLocked && !ticket.inPlay
+                                  ? 'Riammette il biglietto e azzera il blocco (solo admin)'
+                                  : undefined
+                              }
+                            >
                               {ticket.inPlay ? 'Togli' : 'Metti'} in gioco
                             </button>
                             <button className={styles.dangerBtn} onClick={() => setDeleteTicketTarget(ticket)}>
@@ -761,7 +826,7 @@ export function TicketDrawsPage() {
         open={resetConfirm}
         variant="confirm"
         title="Azzerare l'estrazione?"
-        message="Tutti i biglietti estratti tornano disponibili e lo snapshot in slideshow viene svuotato."
+        message="I biglietti estratti normalmente tornano disponibili e lo snapshot in slideshow viene svuotato. I biglietti usciti «tra tutti» restano fuori e riservati all'organizzazione, finché un admin non li rimette in gioco."
         confirmLabel="Azzera"
         onConfirm={confirmReset}
         onCancel={() => setResetConfirm(false)}

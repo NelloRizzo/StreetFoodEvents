@@ -15,9 +15,12 @@ export type TicketDraw = {
   drawnTicketId: string | null
   drawnTicketCode: string | null
   drawnAt: string | null
+  drawnScope: DrawScope | null
   counts: DrawCounts
   createdAt: string
 }
+
+export type DrawScope = 'inPlay' | 'all'
 
 export type ActiveDraw = {
   id: string
@@ -25,6 +28,7 @@ export type ActiveDraw = {
   date: string | null
   drawnTicketCode: string | null
   drawnAt: string | null
+  drawnScope: DrawScope | null
   counts: DrawCounts
 }
 
@@ -33,6 +37,7 @@ export type DrawTicket = {
   code: string
   inPlay: boolean
   drawnAt: string | null
+  userLocked: boolean
   createdAt: string
 }
 
@@ -84,7 +89,7 @@ export function fetchDrawTickets(
   return apiRequest<DrawTicketsResponse>(`/draws/${drawId}/tickets?${query.toString()}`)
 }
 
-export function addDrawTickets(drawId: string, codes: string[], inPlay = true) {
+export function addDrawTickets(drawId: string, codes: string[], inPlay = false) {
   return apiRequest<{ created: number; skipped: number; total: number }>(
     `/draws/${drawId}/tickets`,
     { method: 'POST', bodyJson: { codes, inPlay } },
@@ -113,13 +118,28 @@ export function deleteDrawTicket(drawId: string, ticketId: string) {
   return apiRequest<null>(`/draws/${drawId}/tickets/${ticketId}`, { method: 'DELETE' })
 }
 
-export function extractDrawTicket(drawId: string) {
+export function extractDrawTicket(drawId: string, scope: DrawScope = 'inPlay') {
   return apiRequest<{ item: TicketDraw; ticket: { id: string; code: string } }>(
     `/draws/${drawId}/draw`,
-    { method: 'POST' },
+    { method: 'POST', bodyJson: { scope } },
   )
 }
 
 export function resetDraw(drawId: string) {
   return apiRequest<{ item: TicketDraw }>(`/draws/${drawId}/reset`, { method: 'POST' })
+}
+
+export type DrawRegistration = {
+  status: 'registered' | 'already_in_play'
+  alreadyInPlay: boolean
+  item: { id: string; code: string }
+}
+
+/* Registrazione pubblica: ammette al sorteggio un biglietto gia' importato
+   nell'estrazione attiva. Non crea biglietti. */
+export function registerDrawTicket(code: string) {
+  return apiRequest<DrawRegistration>('/draws/register', {
+    method: 'POST',
+    bodyJson: { code },
+  })
 }

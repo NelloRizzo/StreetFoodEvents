@@ -285,6 +285,42 @@
   box-shadow: none;
 }
 
+/* Due estrazioni affiancate: quella fra i soli biglietti in gioco e quella
+   "tra tutti" (che riserva il vincente all'organizzazione). */
+.extractActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.extractActions > button {
+  flex: 1 1 12rem;
+}
+
+/* Estrazione allargata: volutamente meno "primaria" della principale, perché
+   pesca anche fuori dal sorteggio e blocca il biglietto. */
+.allExtractBtn {
+  padding: 0.7rem 1.25rem;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--color-line-strong);
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+
+.allExtractBtn:hover:not(:disabled) {
+  border-color: var(--color-brand);
+  color: var(--color-brand-deep);
+}
+
+.allExtractBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .lastResult {
   display: flex;
   flex-direction: column;
@@ -375,6 +411,31 @@
 
 .fileBtn input {
   display: none;
+}
+
+/* Checkbox "Metti subito in gioco": l'import di default lascia i biglietti
+   fuori dal sorteggio. */
+.inPlayToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.inPlayToggle input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--color-brand);
+}
+
+.importHint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--color-ink-soft);
+  max-width: 60ch;
 }
 
 .uploadInfo {
@@ -528,6 +589,11 @@
 .pillDrawn {
   background: rgba(191, 90, 42, 0.18);
   color: var(--color-brand-deep);
+}
+
+.pillLocked {
+  background: rgba(191, 42, 42, 0.14);
+  color: #8f1d1d;
 }
 
 .emptyCell {

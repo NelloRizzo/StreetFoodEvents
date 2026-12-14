@@ -6,10 +6,12 @@ import {
     createTickets,
     deleteDraw,
     deleteTicket,
+    drawQrCode,
     extractTicket,
     getActiveDraw,
     listDraws,
     listTickets,
+    registerTicket,
     resetDraw,
     updateDraw,
     updateTicket
@@ -23,6 +25,18 @@ export const drawsRouter = Router();
 /* Pubblica: la slideshow mostra l'estrazione attiva e l'ultimo biglietto
  * estratto. Nessun elenco di biglietti esce da qui. */
 drawsRouter.get('/active', asyncHandler(getActiveDraw));
+
+/* Pubblica: il visitatore registra il proprio biglietto (lo ammette al
+ * sorteggio) nell'estrazione attiva. Nessuna identita' richiesta. */
+drawsRouter.post('/register', asyncHandler(registerTicket));
+
+/* QR della pagina pubblica /lotteria, stampato dal pannello admin. */
+drawsRouter.get(
+    '/qrcode',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(drawQrCode)
+);
 
 drawsRouter.get(
     '/manage',
