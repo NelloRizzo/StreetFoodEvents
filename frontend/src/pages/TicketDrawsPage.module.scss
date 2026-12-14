@@ -11,6 +11,42 @@
   flex-wrap: wrap;
 }
 
+/* Link diretto alla pagina pubblica accanto al QR: il pannello serve a
+   distribuire il QR, quindi la stessa pagina deve essere raggiungibile
+   anche a mano (prova, link da incollare in chat, controllo da telefono). */
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.ghostLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-line-strong);
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ghostLink:hover {
+  background: var(--color-brand-glow);
+}
+
+.inlineLink {
+  color: var(--color-brand-deep);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .title {
   font-size: clamp(1.8rem, 5vw, 2.8rem);
   color: var(--color-ink-strong);

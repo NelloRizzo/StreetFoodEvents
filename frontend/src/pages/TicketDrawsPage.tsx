@@ -412,15 +412,23 @@ export function TicketDrawsPage() {
               Estrazioni trasversali (non legate a un evento). Il pannello della slideshow mostra
               l&apos;estrazione <strong>attiva</strong> e il biglietto estratto, rivelato lettera per
               lettera. I biglietti importati restano <strong>non in gioco</strong> finché il
-              visitatore non registra il proprio codice dalla pagina <code>/lotteria</code> oppure
-              l&apos;admin non li ammette con <strong>Metti in gioco</strong>.
+              visitatore non registra il proprio codice dalla pagina {' '}
+              <a className={styles.inlineLink} href="/lotteria" target="_blank" rel="noopener noreferrer">
+                /lotteria
+              </a>{' '}
+              oppure l&apos;admin non li ammette con <strong>Metti in gioco</strong>.
             </p>
           </div>
-          <QRCodeDownload
-            apiPath="/draws/qrcode"
-            fileName="lotteria-qr"
-            label="QR pagina lotteria"
-          />
+          <div className={styles.headerActions}>
+            <a className={styles.ghostLink} href="/lotteria" target="_blank" rel="noopener noreferrer">
+              Apri pagina lotteria
+            </a>
+            <QRCodeDownload
+              apiPath="/draws/qrcode"
+              fileName="lotteria-qr"
+              label="QR pagina lotteria"
+            />
+          </div>
         </div>
 
         <section className={styles.section}>

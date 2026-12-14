@@ -143,6 +143,22 @@ describe('TicketDrawsPage', () => {
     await waitFor(() => expect(addDrawTickets).toHaveBeenCalledWith('d1', ['X1', 'X2'], false))
   })
 
+  it('espone il link diretto alla pagina lotteria', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    /* Due link: quello nel testo (che spiega la registrazione) e il pulsante
+       "Apri pagina lotteria" accanto al QR. Entrambi in nuova tab, perché
+       l'admin sta lavorando sul pannello. */
+    const link = screen.getByRole('link', { name: 'Apri pagina lotteria' })
+    expect(link).toHaveAttribute('href', '/lotteria')
+    expect(link).toHaveAttribute('target', '_blank')
+
+    const inlineLinks = screen.getAllByRole('link', { name: '/lotteria' })
+    expect(inlineLinks).toHaveLength(1)
+    expect(inlineLinks[0]).toHaveAttribute('href', '/lotteria')
+  })
+
   it('puo importare subito in gioco con la spunta', async () => {
     render(<TicketDrawsPage />)
     await screen.findByText('AB12')
