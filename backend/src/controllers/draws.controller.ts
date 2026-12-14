@@ -14,9 +14,18 @@ type DrawCounts = {
     inPlay: number;
     drawn: number;
     available: number;
+    locked: number;
+    availableAll: number;
 };
 
-const EMPTY_COUNTS: DrawCounts = { total: 0, inPlay: 0, drawn: 0, available: 0 };
+const EMPTY_COUNTS: DrawCounts = {
+    total: 0,
+    inPlay: 0,
+    drawn: 0,
+    available: 0,
+    locked: 0,
+    availableAll: 0
+};
 
 function isValidObjectId(value: string | undefined): value is string {
     return value !== undefined && Types.ObjectId.isValid(value);
@@ -102,7 +111,17 @@ function toTicketResponse(ticket: InstanceType<typeof DrawTicketModel>) {
     };
 }
 
+/* Codici già vinti con l'estrazione "tra tutti": il cartoncino fisico ha già
+ * ricevuto il suo premio, quindi non deve poter vincere in nessun'altra
+ * estrazione. Il blocco vive sul biglietto (`userLocked`), il vincolo è sul
+ * codice: un codice bloccato in QUALSIASI estrazione resta fuori da tutte.
+ * L'array è corto per costruzione (un elemento per vincente), non per tiratura. */
+async function getLockedCodes(): Promise<string[]> {
+    return DrawTicketModel.distinct('code', { userLocked: true });
+}
+
 async function getDrawCounts(drawId: Types.ObjectId): Promise<DrawCounts> {
+    const lockedCodes = await getLockedCodes();
     const [counts] = await DrawTicketModel.aggregate<DrawCounts>([
         { $match: { drawId } },
         {
@@ -115,6 +134,24 @@ async function getDrawCounts(drawId: Types.ObjectId): Promise<DrawCounts> {
                     $sum: {
                         $cond: [{ $and: ['$inPlay', { $eq: ['$drawnAt', null] }] }, 1, 0]
                     }
+                },
+                /* Bloccati = vincenti "tra tutti": non tornano in gioco nemmeno
+                 * dopo un azzeramento, quindi non sono estraibili di nuovo. */
+                locked: { $sum: { $cond: ['$userLocked', 1, 0] } },
+                availableAll: {
+                    $sum: {
+                        $cond: [
+                            {
+                                $and: [
+                                    { $eq: ['$drawnAt', null] },
+                                    { $ne: ['$userLocked', true] },
+                                    { $not: [{ $in: ['$code', lockedCodes] }] }
+                                ]
+                            },
+                            1,
+                            0
+                        ]
+                    }
                 }
             }
         }
@@ -124,7 +161,9 @@ async function getDrawCounts(drawId: Types.ObjectId): Promise<DrawCounts> {
         total: counts.total ?? 0,
         inPlay: counts.inPlay ?? 0,
         drawn: counts.drawn ?? 0,
-        available: counts.available ?? 0
+        available: counts.available ?? 0,
+        locked: counts.locked ?? 0,
+        availableAll: counts.availableAll ?? 0
     };
 }
 
@@ -158,12 +197,15 @@ async function findTicketOrRespond(drawId: string, ticketId: string | undefined,
 
 export async function listDraws(_req: Request, res: Response) {
     const draws = await TicketDrawModel.find().sort({ createdAt: -1 });
+    const lockedCodes = await getLockedCodes();
     const stats = await DrawTicketModel.aggregate<{
         _id: Types.ObjectId;
         total: number;
         inPlay: number;
         drawn: number;
         available: number;
+        locked: number;
+        availableAll: number;
     }>([
         {
             $group: {
@@ -175,6 +217,22 @@ export async function listDraws(_req: Request, res: Response) {
                     $sum: {
                         $cond: [{ $and: ['$inPlay', { $eq: ['$drawnAt', null] }] }, 1, 0]
                     }
+                },
+                locked: { $sum: { $cond: ['$userLocked', 1, 0] } },
+                availableAll: {
+                    $sum: {
+                        $cond: [
+                            {
+                                $and: [
+                                    { $eq: ['$drawnAt', null] },
+                                    { $ne: ['$userLocked', true] },
+                                    { $not: [{ $in: ['$code', lockedCodes] }] }
+                                ]
+                            },
+                            1,
+                            0
+                        ]
+                    }
                 }
             }
         }
@@ -183,7 +241,14 @@ export async function listDraws(_req: Request, res: Response) {
     const items = draws.map((draw) => {
         const s = byDraw.get(draw._id.toString());
         return toDrawResponse(draw, s
-            ? { total: s.total, inPlay: s.inPlay, drawn: s.drawn, available: s.available }
+            ? {
+                total: s.total,
+                inPlay: s.inPlay,
+                drawn: s.drawn,
+                available: s.available,
+                locked: s.locked,
+                availableAll: s.availableAll
+            }
             : { ...EMPTY_COUNTS });
     });
     return res.status(200).json({ items });
@@ -432,18 +497,38 @@ export async function extractTicket(req: Request, res: Response) {
      * viene tolto dal gioco e bloccato (`userLocked`), cosi' nessun visitatore
      * puo' rimetterlo in gioco. Il default resta `inPlay` per compatibilita'. */
     const scope: 'inPlay' | 'all' = req.body?.scope === 'all' ? 'all' : 'inPlay';
+    const lockedCodes = await getLockedCodes();
 
     const now = new Date();
     for (let attempt = 0; attempt < DRAW_ATTEMPTS; attempt += 1) {
-        const filter: Record<string, unknown> = { drawId: draw._id, drawnAt: null };
+        const filter: Record<string, unknown> = {
+            drawId: draw._id,
+            drawnAt: null,
+            /* `resetDraw` azzera `drawnAt` ma NON `userLocked`: senza questo
+             * filtro il vincente "tra tutti" tornerebbe nel sorteggio dopo un
+             * azzeramento (era il caso reale). */
+            userLocked: { $ne: true }
+        };
         if (scope === 'inPlay') filter.inPlay = true;
+        /* Blocco per codice: un biglietto gia' vincente "tra tutti" in un'altra
+         * estrazione non partecipa, nemmeno se lo si e' reimportato qui. */
+        if (lockedCodes.length > 0) filter.code = { $nin: lockedCodes };
+
         const count = await DrawTicketModel.countDocuments(filter);
         if (count === 0) {
+            const lockedHere = await DrawTicketModel.exists({
+                drawId: draw._id,
+                userLocked: true
+            });
             return res.status(400).json({
                 code: 'no_tickets',
                 message:
                     scope === 'all'
-                        ? 'Nessun biglietto disponibile da estrarre'
+                        ? `Nessun biglietto disponibile da estrarre.${
+                              lockedHere
+                                  ? ' I biglietti già vinti con l\'estrazione «tra tutti» restano riservati.'
+                                  : ''
+                          }`
                         : 'Nessun biglietto in gioco da estrarre'
             });
         }
@@ -517,6 +602,20 @@ export async function registerTicket(req: Request, res: Response) {
         return res.status(409).json({
             code: 'locked',
             message: 'Biglietto riservato all\'organizzazione: rivolgiti allo stand.'
+        });
+    }
+    /* Blocco globale per codice: se il biglietto ha gia' vinto "tra tutti" in
+     * un'altra estrazione, non va ammesso nemmeno qui, altrimenti la pagina
+     * pubblica prometterebbe un sorteggio a cui non partecipera' mai. */
+    const lockedElsewhere = await DrawTicketModel.exists({
+        code: ticket.code,
+        userLocked: true,
+        _id: { $ne: ticket._id }
+    });
+    if (lockedElsewhere) {
+        return res.status(409).json({
+            code: 'locked',
+            message: 'Biglietto già vincente in un\'altra estrazione: rivolgiti allo stand.'
         });
     }
 

@@ -8,7 +8,7 @@ import type { DrawTicket, TicketDraw } from '../../lib/draws'
    usa davvero — selezione dei biglietti, "togli dal gioco" in blocco,
    estrazione e inserimento manuale. */
 
-const counts = { total: 2, inPlay: 2, drawn: 0, available: 2 }
+const counts = { total: 2, inPlay: 2, drawn: 0, available: 2, locked: 0, availableAll: 2 }
 
 const draw: TicketDraw = {
   id: 'd1',
@@ -129,6 +129,26 @@ describe('TicketDrawsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Estrai tra tutti i biglietti' }))
 
     await waitFor(() => expect(extractDrawTicket).toHaveBeenCalledWith('d1', 'all'))
+  })
+
+  it('disabilita l estrazione tra tutti quando restano solo biglietti bloccati', async () => {
+    /* Caso reale: dopo un'estrazione «tra tutti» e un azzeramento i vincenti
+       restano `drawnAt: null` ma bloccati. Se sono gli unici, il pulsante non
+       deve far partire una chiamata che il backend rifiuterebbe. */
+    fetchDrawTickets.mockResolvedValueOnce({
+      items: tickets,
+      page: 1,
+      limit: 50,
+      filteredTotal: tickets.length,
+      totalPages: 1,
+      counts: { ...counts, available: 0, availableAll: 0, locked: 2, drawn: 0 },
+    })
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    const allButton = screen.getByRole('button', { name: 'Estrai tra tutti i biglietti' })
+    expect(allButton).toBeDisabled()
+    expect(screen.getByText(/Bloccati:/)).toBeInTheDocument()
   })
 
   it('invia i biglietti inseriti a mano fuori dal sorteggio', async () => {

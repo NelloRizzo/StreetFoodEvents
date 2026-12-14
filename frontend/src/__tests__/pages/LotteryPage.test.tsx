@@ -16,7 +16,7 @@ const drawFixture: ActiveDraw = {
   drawnTicketCode: null,
   drawnAt: null,
   drawnScope: null,
-  counts: { total: 4, inPlay: 2, drawn: 0, available: 2 },
+  counts: { total: 4, inPlay: 2, drawn: 0, available: 2, locked: 0, availableAll: 2 },
 }
 
 type AnyAsync = (...args: unknown[]) => Promise<unknown>

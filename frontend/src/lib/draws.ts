@@ -5,6 +5,10 @@ export type DrawCounts = {
   inPlay: number
   drawn: number
   available: number
+  /** Vincenti «tra tutti»: bloccati, non tornano nel sorteggio. */
+  locked: number
+  /** Estraibili con «tra tutti»: non bloccati, nemmeno per codice in altre estrazioni. */
+  availableAll: number
 }
 
 export type TicketDraw = {

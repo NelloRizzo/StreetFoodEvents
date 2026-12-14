@@ -31,7 +31,14 @@ type ModalState = {
   danger?: boolean
 }
 
-const EMPTY_COUNTS: DrawCounts = { total: 0, inPlay: 0, drawn: 0, available: 0 }
+const EMPTY_COUNTS: DrawCounts = {
+  total: 0,
+  inPlay: 0,
+  drawn: 0,
+  available: 0,
+  locked: 0,
+  availableAll: 0,
+}
 
 const FILTERS: { value: TicketFilter; label: string }[] = [
   { value: 'all', label: 'Tutti' },
@@ -475,7 +482,7 @@ export function TicketDrawsPage() {
                     <span className={styles.drawName}>{draw.name}</span>
                     <span className={styles.drawMeta}>
                       {formatDate(draw.date)} · {draw.counts.total} biglietti ·{' '}
-                      {draw.counts.available} disponibili
+                      {draw.counts.availableAll} disponibili
                     </span>
                   </button>
                   <span className={`${styles.badge} ${draw.isActive ? styles.badgeOn : styles.badgeOff}`}>
@@ -511,6 +518,9 @@ export function TicketDrawsPage() {
                       <span>In gioco: <strong>{counts.inPlay}</strong></span>
                       <span>Estratti: <strong>{counts.drawn}</strong></span>
                       <span>Disponibili: <strong>{counts.available}</strong></span>
+                      {counts.locked > 0 && (
+                        <span>Bloccati: <strong>{counts.locked}</strong></span>
+                      )}
                     </div>
                   </div>
                   <div className={styles.extractBox}>
@@ -530,10 +540,10 @@ export function TicketDrawsPage() {
                       <button
                         className={styles.allExtractBtn}
                         onClick={() => handleExtract('all')}
-                        disabled={extracting || counts.total - counts.drawn === 0}
+                        disabled={extracting || counts.availableAll === 0}
                         title={
-                          counts.total - counts.drawn === 0
-                            ? 'Tutti i biglietti sono già stati estratti'
+                          counts.availableAll === 0
+                            ? 'Nessun biglietto estraibile: quelli già vinti «tra tutti» restano riservati'
                             : 'Estrai anche fra i biglietti non in gioco (il vincente resta riservato all’organizzazione)'
                         }
                       >

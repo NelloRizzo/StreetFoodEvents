@@ -94,7 +94,14 @@ describe('Integration: draws', () => {
         expect(res.body.item.name).toBe('Lotteria di Natale');
         expect(res.body.item.date).toContain('2026-12-24');
         expect(res.body.item.isActive).toBe(false);
-        expect(res.body.item.counts).toEqual({ total: 0, inPlay: 0, drawn: 0, available: 0 });
+        expect(res.body.item.counts).toEqual({
+            total: 0,
+            inPlay: 0,
+            drawn: 0,
+            available: 0,
+            locked: 0,
+            availableAll: 0
+        });
 
         const list = await request(app)
             .get('/api/draws/manage')
@@ -209,7 +216,14 @@ describe('Integration: draws', () => {
         expect(search.status).toBe(200);
         expect(search.body.items).toHaveLength(1);
         expect(search.body.items[0].code).toBe('AB12');
-        expect(search.body.counts).toEqual({ total: 4, inPlay: 3, drawn: 1, available: 2 });
+        expect(search.body.counts).toEqual({
+            total: 4,
+            inPlay: 3,
+            drawn: 1,
+            available: 2,
+            locked: 0,
+            availableAll: 3
+        });
 
         const outPlay = await request(app)
             .get(`/api/draws/${draw._id}/tickets?inPlay=false`)
@@ -300,7 +314,14 @@ describe('Integration: draws', () => {
         const active = await request(app).get('/api/draws/active');
         expect(active.body.item.drawnTicketCode).toBe(second.body.ticket.code);
         expect(active.body.item.drawnAt).toBeTruthy();
-        expect(active.body.item.counts).toEqual({ total: 4, inPlay: 3, drawn: 3, available: 0 });
+        expect(active.body.item.counts).toEqual({
+            total: 4,
+            inPlay: 3,
+            drawn: 3,
+            available: 0,
+            locked: 0,
+            availableAll: 1
+        });
     });
 
     it('extracts among all tickets on request, locks the winner and reset keeps it out', async () => {
@@ -355,6 +376,77 @@ describe('Integration: draws', () => {
         const fresh = await DrawTicketModel.findById(winner!._id);
         expect(fresh!.inPlay).toBe(true);
         expect(fresh!.userLocked).toBe(false);
+    });
+
+    it('never re-uses an among-all winner: not after reset, not in another draw', async () => {
+        const draw = await createDraw('Premio finale');
+        await DrawTicketModel.create([
+            { drawId: draw._id, code: 'A1', inPlay: true },
+            { drawId: draw._id, code: 'B2', inPlay: true }
+        ]);
+
+        const first = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken))
+            .send({ scope: 'all' });
+        expect(first.status).toBe(200);
+
+        const reset = await request(app)
+            .post(`/api/draws/${draw._id}/reset`)
+            .set('Cookie', cookie(adminToken));
+        expect(reset.status).toBe(200);
+        /* Dopo l'azzeramento il vincente ha `drawnAt: null` ma resta bloccato:
+         * un solo biglietto e' ancora estraibile con "tra tutti". */
+        expect(reset.body.item.counts.locked).toBe(1);
+        expect(reset.body.item.counts.availableAll).toBe(1);
+
+        const second = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken))
+            .send({ scope: 'all' });
+        expect(second.status).toBe(200);
+        expect(second.body.ticket.code).not.toBe(first.body.ticket.code);
+
+        /* Ora entrambi sono vinti "tra tutti": il terzo tentativo non ha
+         * nulla da estrarre, invece di ripescare un vincente. */
+        const third = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken))
+            .send({ scope: 'all' });
+        expect(third.status).toBe(400);
+        expect(third.body.code).toBe('no_tickets');
+
+        /* Il blocco e' sul CODICE: reimportare gli stessi biglietti in una
+         * nuova estrazione non li rimette in corsa. */
+        const other = await createDraw('Edizione successiva');
+        await TicketDrawModel.updateOne({ _id: other._id }, { isActive: true });
+        await DrawTicketModel.create([
+            { drawId: other._id, code: 'A1' },
+            { drawId: other._id, code: 'B2' }
+        ]);
+
+        const otherDraw = await request(app)
+            .post(`/api/draws/${other._id}/draw`)
+            .set('Cookie', cookie(adminToken))
+            .send({ scope: 'all' });
+        expect(otherDraw.status).toBe(400);
+        expect(otherDraw.body.code).toBe('no_tickets');
+
+        /* La pagina pubblica non promette nemmeno un sorteggio: il codice
+         * gia' vincente altrove non viene riammesso. */
+        const registerLocked = await request(app)
+            .post('/api/draws/register')
+            .send({ code: 'A1' });
+        expect(registerLocked.status).toBe(409);
+        expect(registerLocked.body.code).toBe('locked');
+
+        /* Un codice mai vinto invece partecipa normalmente. */
+        await DrawTicketModel.create({ drawId: other._id, code: 'C3', inPlay: true });
+        const otherWinner = await request(app)
+            .post(`/api/draws/${other._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(otherWinner.status).toBe(200);
+        expect(otherWinner.body.ticket.code).toBe('C3');
     });
 
     it('registers a ticket from the public page on the active draw only', async () => {
