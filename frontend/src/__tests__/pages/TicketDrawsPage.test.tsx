@@ -285,6 +285,53 @@ describe('TicketDrawsPage', () => {
     await waitFor(() => expect(deleteDrawTickets).toHaveBeenCalledWith('d1', ['t1']))
   })
 
+  it('rimettendo in gioco il vincitore tra tutti aggiorna anche il conteggio dei bloccati', async () => {
+    /* Bug: il toggle singolo aggiornava la riga dal response (inPlay e
+       userLocked azzerato) ma non ricaricava i conteggi, che vivono nello
+       stato `counts` popolato solo da loadTickets: il riassunto continuava a
+       dire "Bloccati: 1" finché un altro evento non ricaricava la lista. */
+    const lockedTicket: DrawTicket = {
+      ...ticket('t1', 'AB12'),
+      inPlay: false,
+      userLocked: true,
+    }
+    const readmittedTicket: DrawTicket = { ...lockedTicket, inPlay: true, userLocked: false }
+    const basePage = { page: 1, limit: 50, totalPages: 1 }
+    fetchDrawTickets
+      .mockResolvedValueOnce({
+        ...basePage,
+        items: [lockedTicket],
+        filteredTotal: 1,
+        counts: { ...counts, total: 1, inPlay: 0, available: 0, locked: 1, availableAll: 0 },
+      })
+      .mockResolvedValueOnce({
+        ...basePage,
+        items: [readmittedTicket],
+        filteredTotal: 1,
+        counts: { ...counts, total: 1, inPlay: 1, available: 1, locked: 0, availableAll: 1 },
+      })
+    updateDrawTicket.mockResolvedValueOnce({ item: readmittedTicket })
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+    expect(await screen.findByText(/Bloccati:/)).toBeInTheDocument()
+
+    /* Due pulsanti si chiamano "Metti in gioco": quello in blocco (disabilitato
+       senza selezione) e quello sulla riga del biglietto. */
+    const rowButton = screen
+      .getAllByRole('button', { name: 'Metti in gioco' })
+      .find((b) => !(b as HTMLButtonElement).disabled)!
+    fireEvent.click(rowButton)
+
+    await waitFor(() =>
+      expect(updateDrawTicket).toHaveBeenCalledWith('d1', 't1', { inPlay: true }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByText(/Bloccati:/)).not.toBeInTheDocument(),
+    )
+    /* "In gioco" e' anche il nome di un filtro: la pill sulla riga e' uno span. */
+    expect(screen.getByText('In gioco', { selector: 'span' })).toBeInTheDocument()
+  })
+
   it('elimina tutti i biglietti dopo la conferma', async () => {
     render(<TicketDrawsPage />)
     await screen.findByText('AB12')

@@ -394,8 +394,13 @@ export function TicketDrawsPage() {
   const handleToggleTicketInPlay = async (ticket: DrawTicket) => {
     if (!selectedDrawId) return
     try {
-      const res = await updateDrawTicket(selectedDrawId, ticket.id, { inPlay: !ticket.inPlay })
-      setTickets((prev) => prev.map((t) => (t.id === ticket.id ? res.item : t)))
+      await updateDrawTicket(selectedDrawId, ticket.id, { inPlay: !ticket.inPlay })
+      /* Non basta sostituire la riga dal response: i conteggi del riassunto
+         (`counts`) vivono nello stato popolato solo da loadTickets. Senza
+         ricarica, rimettere in gioco il vincente «tra tutti» lasciava
+         "Bloccati: 1" in testata finché un altro evento non ricaricava la
+         lista — come già fa il toggle in blocco (handleBulkInPlay). */
+      await loadTickets(selectedDrawId)
       refreshDrawsSilently()
     } catch (error) {
       showAlert('Errore', error instanceof Error ? error.message : 'Aggiornamento non riuscito.')
