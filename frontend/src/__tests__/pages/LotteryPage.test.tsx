@@ -16,6 +16,7 @@ const drawFixture: ActiveDraw = {
   drawnTicketCode: null,
   drawnAt: null,
   drawnScope: null,
+  drawnClaimed: false,
   counts: { total: 4, inPlay: 2, drawn: 0, available: 2, locked: 0, availableAll: 2 },
 }
 
@@ -105,6 +106,16 @@ describe('LotteryPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Registra biglietto' }))
 
     expect(await screen.findByText(/Codice non trovato/)).toBeInTheDocument()
+  })
+
+  it('non mostra il codice quando il premio e gia stato ritirato', async () => {
+    fetchActiveDraw.mockResolvedValue({
+      item: { ...drawFixture, drawnClaimed: true },
+    })
+    await renderAndWait()
+
+    expect(await screen.findByText(/già stato ritirato/)).toBeInTheDocument()
+    expect(screen.queryByText('Ultimo biglietto estratto')).toBeInTheDocument()
   })
 
   it('avvisa quando non c e una lotteria attiva', async () => {

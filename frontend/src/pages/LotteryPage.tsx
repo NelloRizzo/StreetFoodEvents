@@ -257,7 +257,12 @@ export function LotteryPage() {
 
           <section className={`${styles.card} ${styles.resultCard}`}>
             <h2 className={styles.cardTitle}>Ultimo biglietto estratto</h2>
-            {drawnCode ? (
+            {draw.drawnClaimed ? (
+              <p className={styles.cardText}>
+                L&apos;ultimo biglietto estratto è già stato ritirato: il codice non viene più
+                mostrato. Alla prossima estrazione qui comparirà il nuovo vincitore.
+              </p>
+            ) : drawnCode ? (
               <>
                 <DrawReveal code={drawnCode} active className={styles.drawnCode} />
                 <p className={styles.drawnMeta}>

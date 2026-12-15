@@ -19,6 +19,7 @@ const draw: TicketDraw = {
   drawnTicketCode: null,
   drawnAt: null,
   drawnScope: null,
+  drawnClaimedAt: null,
   counts,
   createdAt: '2026-12-01T00:00:00.000Z',
 }
@@ -56,6 +57,9 @@ const extractDrawTicket = vi.fn<AnyAsync>(async () => ({
 const addDrawTickets = vi.fn<AnyAsync>(async () => ({ created: 2, skipped: 0, total: 2 }))
 const updateDrawTicket = vi.fn<AnyAsync>(async () => ({ item: tickets[0]! }))
 const deleteDrawTicket = vi.fn<AnyAsync>(async () => null)
+const claimDrawnTicket = vi.fn<AnyAsync>(async () => ({
+  item: { ...draw, drawnTicketCode: 'AB12', drawnClaimedAt: '2026-12-15T10:00:00.000Z' },
+}))
 const resetDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
 const createDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
 const updateDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
@@ -69,6 +73,7 @@ vi.mock('../../lib/draws', () => ({
   addDrawTickets: (...args: unknown[]) => addDrawTickets(...args),
   updateDrawTicket: (...args: unknown[]) => updateDrawTicket(...args),
   deleteDrawTicket: (...args: unknown[]) => deleteDrawTicket(...args),
+  claimDrawnTicket: (...args: unknown[]) => claimDrawnTicket(...args),
   resetDraw: (...args: unknown[]) => resetDraw(...args),
   createDraw: (...args: unknown[]) => createDraw(...args),
   updateDraw: (...args: unknown[]) => updateDraw(...args),
@@ -143,6 +148,21 @@ describe('TicketDrawsPage', () => {
 
     await waitFor(() => expect(extractDrawTicket).toHaveBeenCalledWith('d1', 'inPlay'))
     expect(await screen.findByText('AB12', { selector: 'strong' })).toBeInTheDocument()
+  })
+
+  it('segna il premio come ritirato dopo la conferma', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+    fireEvent.click(screen.getByRole('button', { name: /Estrai tra i biglietti in gioco/ }))
+    await screen.findByText('AB12', { selector: 'strong' })
+
+    fireEvent.click(screen.getByRole('button', { name: /Premio ritirato/ }))
+    /* Il pulsante del modale si chiama come quello che lo apre: ""Premio
+       ritirato"" da solo, senza l'emoji del trigger. */
+    fireEvent.click(screen.getByRole('button', { name: 'Premio ritirato' }))
+
+    await waitFor(() => expect(claimDrawnTicket).toHaveBeenCalledWith('d1'))
+    expect(await screen.findByText(/Premio ritirato il/)).toBeInTheDocument()
   })
 
   it('estrae tra tutti i biglietti quando richiesto', async () => {

@@ -399,11 +399,13 @@ export function SlideshowPage() {
                   <h2 className={styles.drawName}>{draw.name}</h2>
                   <span className={styles.drawDate}>{formatDrawDate(draw.date)}</span>
                   <span className={styles.drawLabel}>
-                    {draw.drawnTicketCode
-                      ? draw.drawnScope === 'all'
-                        ? 'Biglietto estratto tra tutti'
-                        : 'Biglietto estratto'
-                      : 'In attesa dell\'estrazione'}
+                    {draw.drawnClaimed
+                      ? 'Biglietto estratto già ritirato'
+                      : draw.drawnTicketCode
+                        ? draw.drawnScope === 'all'
+                          ? 'Biglietto estratto tra tutti'
+                          : 'Biglietto estratto'
+                        : 'In attesa dell\'estrazione'}
                   </span>
                   {draw.drawnTicketCode ? (
                     <DrawReveal
@@ -413,7 +415,11 @@ export function SlideshowPage() {
                       className={styles.drawCode}
                     />
                   ) : (
-                    <span className={styles.drawWaiting}>Il prossimo biglietto apparirà qui</span>
+                    <span className={styles.drawWaiting}>
+                      {draw.drawnClaimed
+                        ? 'Il biglietto estratto è già stato ritirato'
+                        : 'Il prossimo biglietto apparirà qui'}
+                    </span>
                   )}
                   <span className={styles.drawCounts}>
                     {draw.counts.available} biglietti disponibili · {draw.counts.drawn} estratti

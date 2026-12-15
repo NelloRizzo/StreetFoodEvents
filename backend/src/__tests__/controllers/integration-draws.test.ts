@@ -588,6 +588,70 @@ describe('Integration: draws', () => {
         expect(res.body.item).toBeNull();
     });
 
+    it('hides the drawn code from public pages once the prize is claimed', async () => {
+        const draw = await createDraw('Premio da ritirare');
+        await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });
+        await DrawTicketModel.create([
+            { drawId: draw._id, code: 'W1', inPlay: true },
+            { drawId: draw._id, code: 'W2', inPlay: true }
+        ]);
+
+        /* Senza estratto non c'è niente da ritirare. */
+        const early = await request(app)
+            .post(`/api/draws/${draw._id}/claim-drawn`)
+            .set('Cookie', cookie(adminToken));
+        expect(early.status).toBe(400);
+        expect(early.body.code).toBe('no_drawn_ticket');
+
+        const drawn = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(drawn.status).toBe(200);
+        const winnerCode = drawn.body.ticket.code as string;
+
+        /* Solo il platform-admin: anonimo 401, utente qualunque 403. */
+        const anonymous = await request(app).post(`/api/draws/${draw._id}/claim-drawn`);
+        expect(anonymous.status).toBe(401);
+        const forbidden = await request(app)
+            .post(`/api/draws/${draw._id}/claim-drawn`)
+            .set('Cookie', cookie(userToken));
+        expect(forbidden.status).toBe(403);
+
+        const claimed = await request(app)
+            .post(`/api/draws/${draw._id}/claim-drawn`)
+            .set('Cookie', cookie(adminToken));
+        expect(claimed.status).toBe(200);
+        expect(claimed.body.item.drawnClaimedAt).toBeTruthy();
+        /* Nello snapshot admin il codice resta: è la traccia del ritiro. */
+        expect(claimed.body.item.drawnTicketCode).toBe(winnerCode);
+
+        /* Idempotente: la seconda chiamata non sposta la data del ritiro. */
+        const again = await request(app)
+            .post(`/api/draws/${draw._id}/claim-drawn`)
+            .set('Cookie', cookie(adminToken));
+        expect(again.status).toBe(200);
+        expect(again.body.item.drawnClaimedAt).toBe(claimed.body.item.drawnClaimedAt);
+
+        /* Pubblico: niente codice, niente data, niente scope — solo il flag. */
+        const active = await request(app).get('/api/draws/active');
+        expect(active.body.item.drawnTicketCode).toBeNull();
+        expect(active.body.item.drawnAt).toBeNull();
+        expect(active.body.item.drawnScope).toBeNull();
+        expect(active.body.item.drawnClaimed).toBe(true);
+        expect(active.body.item.counts.drawn).toBe(1);
+
+        /* Una nuova estrazione azzera il ritiro e torna a mostrare il codice. */
+        const second = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(second.status).toBe(200);
+        expect(second.body.item.drawnClaimedAt).toBeNull();
+
+        const activeAgain = await request(app).get('/api/draws/active');
+        expect(activeAgain.body.item.drawnClaimed).toBe(false);
+        expect(activeAgain.body.item.drawnTicketCode).toBe(second.body.ticket.code);
+    });
+
     it('returns 400/404 for invalid or unknown ids', async () => {
         const invalid = await request(app)
             .patch('/api/draws/not-an-id')

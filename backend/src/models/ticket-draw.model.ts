@@ -40,6 +40,14 @@ const ticketDrawSchema = new Schema(
             type: String,
             enum: ['inPlay', 'all'],
             default: null
+        },
+        /* Quando il premio dell'ultimo estratto è stato ritirato (il
+         * visitatore si è presentato col cartoncino): da quel momento le
+         * pagine pubbliche non mostrano più il codice, anche se lo snapshot
+         * resta nel pannello admin finché non arriva un'altra estrazione. */
+        drawnClaimedAt: {
+            type: Date,
+            default: null
         }
     },
     {

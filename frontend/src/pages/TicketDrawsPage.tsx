@@ -4,6 +4,7 @@ import { ConfirmModal } from '../components/ConfirmModal'
 import { QRCodeDownload } from '../components/QRCodeDownload'
 import {
   addDrawTickets,
+  claimDrawnTicket,
   createDraw,
   deleteDraw,
   deleteDrawTicket,
@@ -102,6 +103,7 @@ export function TicketDrawsPage() {
     null,
   )
   const [resetConfirm, setResetConfirm] = useState(false)
+  const [claimConfirm, setClaimConfirm] = useState(false)
   const [modal, setModal] = useState<ModalState>({ open: false, variant: 'alert', title: '', message: '' })
 
   const selectedDraw = useMemo(
@@ -400,6 +402,20 @@ export function TicketDrawsPage() {
     }
   }
 
+  /* Il visitatore si è presentato col cartoncino e ha ritirato il premio:
+     il codice sparisce dalle pagine pubbliche, qui resta nello snapshot. */
+  const confirmClaimDrawn = async () => {
+    if (!selectedDrawId) return
+    setClaimConfirm(false)
+    try {
+      const res = await claimDrawnTicket(selectedDrawId)
+      setDraws((prev) => prev.map((d) => (d.id === res.item.id ? res.item : d)))
+      setLastResult(null)
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Operazione non riuscita.')
+    }
+  }
+
   const confirmReset = async () => {
     if (!selectedDrawId) return
     setResetConfirm(false)
@@ -564,6 +580,19 @@ export function TicketDrawsPage() {
                         </span>
                         <strong className={styles.lastResultCode}>{drawnInfo.code}</strong>
                         <span className={styles.lastResultAt}>{formatDateTime(drawnInfo.at)}</span>
+                        {selectedDraw?.drawnClaimedAt ? (
+                          <span className={styles.lastResultAt}>
+                            Premio ritirato il {formatDateTime(selectedDraw.drawnClaimedAt)}
+                          </span>
+                        ) : (
+                          <button
+                            className={styles.ghostBtn}
+                            onClick={() => setClaimConfirm(true)}
+                            title="Segna il premio come ritirato: il codice sparisce dalle pagine pubbliche"
+                          >
+                            🎁 Premio ritirato
+                          </button>
+                        )}
                       </div>
                     )}
                     <button
@@ -845,6 +874,20 @@ export function TicketDrawsPage() {
         confirmLabel="Elimina"
         onConfirm={confirmDeleteTicket}
         onCancel={() => setDeleteTicketTarget(null)}
+      />
+
+      <ConfirmModal
+        open={claimConfirm}
+        variant="confirm"
+        title="Segnare il premio come ritirato?"
+        message={
+          drawnInfo
+            ? `Il biglietto ${drawnInfo.code} verrà rimosso dalle pagine pubbliche (pagina lotteria e slideshow). Qui nel pannello resta visibile finché non arriva un'altra estrazione.`
+            : ''
+        }
+        confirmLabel="Premio ritirato"
+        onConfirm={confirmClaimDrawn}
+        onCancel={() => setClaimConfirm(false)}
       />
 
       <ConfirmModal

@@ -95,6 +95,7 @@ function toDrawResponse(draw: InstanceType<typeof TicketDrawModel>, counts: Draw
         drawnTicketCode: draw.drawnTicketCode,
         drawnAt: draw.drawnAt,
         drawnScope: draw.drawnScope,
+        drawnClaimedAt: draw.drawnClaimedAt,
         counts,
         createdAt: draw.createdAt
     };
@@ -258,14 +259,20 @@ export async function getActiveDraw(_req: Request, res: Response) {
     const draw = await TicketDrawModel.findOne({ isActive: true }).sort({ updatedAt: -1 });
     if (!draw) return res.status(200).json({ item: null });
     const counts = await getDrawCounts(draw._id);
+    /* Premio già ritirato: il codice non viene più presentato al pubblico
+     * (chi lo cercava ha già ricevuto il premio). Lo snapshot resta
+     * nell'estrazione e nel pannello admin; qui esce solo `drawnClaimed`,
+     * così le pagine pubbliche possono dirlo senza mostrare il codice. */
+    const claimed = Boolean(draw.drawnClaimedAt);
     return res.status(200).json({
         item: {
             id: draw._id.toString(),
             name: draw.name,
             date: draw.date,
-            drawnTicketCode: draw.drawnTicketCode,
-            drawnAt: draw.drawnAt,
-            drawnScope: draw.drawnScope,
+            drawnTicketCode: claimed ? null : draw.drawnTicketCode,
+            drawnAt: claimed ? null : draw.drawnAt,
+            drawnScope: claimed ? null : draw.drawnScope,
+            drawnClaimed: claimed,
             counts
         }
     });
@@ -482,6 +489,7 @@ export async function deleteTicket(req: Request, res: Response) {
         draw.drawnTicketCode = null;
         draw.drawnAt = null;
         draw.drawnScope = null;
+        draw.drawnClaimedAt = null;
         await draw.save();
     }
     return res.status(204).send();
@@ -553,6 +561,7 @@ export async function extractTicket(req: Request, res: Response) {
         draw.drawnTicketCode = updated.code;
         draw.drawnAt = now;
         draw.drawnScope = scope;
+        draw.drawnClaimedAt = null;
         await draw.save();
 
         const counts = await getDrawCounts(draw._id);
@@ -563,6 +572,29 @@ export async function extractTicket(req: Request, res: Response) {
     }
 
     return res.status(409).json({ message: 'Estrazione in corso, riprova' });
+}
+
+/* Il premio dell'ultimo biglietto estratto è stato ritirato (il visitatore
+ * si è presentato col cartoncino): da qui in poi le pagine pubbliche non
+ * mostrano più il codice. Lo snapshot resta nel pannello admin. Idempotente:
+ * una seconda chiamata non sposta la data del ritiro. */
+export async function claimDrawnTicket(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    if (!draw.drawnTicketId) {
+        return res.status(400).json({
+            code: 'no_drawn_ticket',
+            message: 'Nessun biglietto estratto da segnare come ritirato'
+        });
+    }
+    if (!draw.drawnClaimedAt) {
+        draw.drawnClaimedAt = new Date();
+        await draw.save();
+    }
+
+    const counts = await getDrawCounts(draw._id);
+    return res.status(200).json({ item: toDrawResponse(draw, counts) });
 }
 
 /* Registrazione pubblica del biglietto: ammette al sorteggio un codice gia'
@@ -663,6 +695,7 @@ export async function resetDraw(req: Request, res: Response) {
     draw.drawnTicketCode = null;
     draw.drawnAt = null;
     draw.drawnScope = null;
+    draw.drawnClaimedAt = null;
     await draw.save();
 
     const counts = await getDrawCounts(draw._id);

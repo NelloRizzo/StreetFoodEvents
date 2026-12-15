@@ -20,6 +20,8 @@ export type TicketDraw = {
   drawnTicketCode: string | null
   drawnAt: string | null
   drawnScope: DrawScope | null
+  /** Data di ritiro del premio dell'ultimo estratto, o null se non ancora ritirato. */
+  drawnClaimedAt: string | null
   counts: DrawCounts
   createdAt: string
 }
@@ -33,6 +35,8 @@ export type ActiveDraw = {
   drawnTicketCode: string | null
   drawnAt: string | null
   drawnScope: DrawScope | null
+  /** True quando il premio è già stato ritirato: il codice non viene più mostrato. */
+  drawnClaimed: boolean
   counts: DrawCounts
 }
 
@@ -127,6 +131,12 @@ export function extractDrawTicket(drawId: string, scope: DrawScope = 'inPlay') {
     `/draws/${drawId}/draw`,
     { method: 'POST', bodyJson: { scope } },
   )
+}
+
+/** Segna come ritirato il premio dell'ultimo biglietto estratto: da qui in
+ * poi le pagine pubbliche non mostrano più il codice. */
+export function claimDrawnTicket(drawId: string) {
+  return apiRequest<{ item: TicketDraw }>(`/draws/${drawId}/claim-drawn`, { method: 'POST' })
 }
 
 export function resetDraw(drawId: string) {

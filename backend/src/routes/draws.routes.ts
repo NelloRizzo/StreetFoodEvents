@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import {
     bulkSetInPlay,
+    claimDrawnTicket,
     createDraw,
     createTickets,
     deleteDraw,
@@ -71,6 +72,16 @@ drawsRouter.post(
     asyncHandler(authMiddleware),
     asyncHandler(hasRole(['platform-admin'])),
     asyncHandler(extractTicket)
+);
+
+/* Il visitatore ha ritirato il premio: il codice sparisce dalle pagine
+ * pubbliche (resta nello snapshot admin finché non arriva un'altra
+ * estrazione o un azzeramento). */
+drawsRouter.post(
+    '/:drawId/claim-drawn',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(claimDrawnTicket)
 );
 
 drawsRouter.post(
