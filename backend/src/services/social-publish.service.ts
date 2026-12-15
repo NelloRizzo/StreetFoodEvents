@@ -146,33 +146,158 @@ async function publishToInstagram(imageUrl: string, caption: string): Promise<{ 
     return { remotePostId, permalink };
 }
 
+async function fetchCarouselPermalink(remotePostId: string, field: 'permalink' | 'permalink_url'): Promise<string | null> {
+    try {
+        const details = await graphGet(remotePostId, env.META_PAGE_ACCESS_TOKEN!);
+        return typeof details[field] === 'string' ? (details[field] as string) : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Carosello Instagram: un container figlio per foto (`is_carousel_item`),
+ *  poi il padre CAROUSEL coi figli in ordine slide, poi media_publish. */
+async function publishCarouselToInstagram(
+    imageUrls: string[],
+    caption: string
+): Promise<{ remotePostId: string; permalink: string | null }> {
+    const childIds: string[] = [];
+
+    for (const imageUrl of imageUrls) {
+        const child = await graphPost(`${env.META_IG_USER_ID}/media`, {
+            image_url: imageUrl,
+            is_carousel_item: 'true',
+            access_token: env.META_PAGE_ACCESS_TOKEN!
+        });
+        const childId = typeof child.id === 'string' ? child.id : '';
+        if (!childId) {
+            throw new Error('Risposta Instagram priva di id container figlio');
+        }
+        await waitForInstagramContainer(childId);
+        childIds.push(childId);
+    }
+
+    const parent = await graphPost(`${env.META_IG_USER_ID}/media`, {
+        media_type: 'CAROUSEL',
+        children: childIds.join(','),
+        caption,
+        access_token: env.META_PAGE_ACCESS_TOKEN!
+    });
+    const parentId = typeof parent.id === 'string' ? parent.id : '';
+    if (!parentId) {
+        throw new Error('Risposta Instagram priva di id container carosello');
+    }
+
+    await waitForInstagramContainer(parentId);
+
+    const published = await graphPost(`${env.META_IG_USER_ID}/media_publish`, {
+        creation_id: parentId,
+        access_token: env.META_PAGE_ACCESS_TOKEN!
+    });
+
+    const remotePostId = typeof published.id === 'string' ? published.id : '';
+    if (!remotePostId) {
+        throw new Error('Risposta Instagram priva di id post');
+    }
+
+    return { remotePostId, permalink: await fetchCarouselPermalink(remotePostId, 'permalink') };
+}
+
+/** Carosello Facebook: foto caricate come non pubblicate, poi un unico post
+ *  feed con gli allegati in ordine (attached_media). */
+async function publishCarouselToFacebook(
+    imageUrls: string[],
+    caption: string
+): Promise<{ remotePostId: string; permalink: string | null }> {
+    const mediaFbids: string[] = [];
+
+    for (const imageUrl of imageUrls) {
+        const uploaded = await graphPost(`${env.META_PAGE_ID}/photos`, {
+            url: imageUrl,
+            published: 'false',
+            access_token: env.META_PAGE_ACCESS_TOKEN!
+        });
+        const mediaFbid = typeof uploaded.id === 'string' ? uploaded.id : '';
+        if (!mediaFbid) {
+            throw new Error('Risposta Facebook priva di id foto');
+        }
+        mediaFbids.push(mediaFbid);
+    }
+
+    const params: Record<string, string> = {
+        message: caption,
+        access_token: env.META_PAGE_ACCESS_TOKEN!
+    };
+    mediaFbids.forEach((mediaFbid, index) => {
+        params[`attached_media[${index}]`] = JSON.stringify({ media_fbid: mediaFbid });
+    });
+
+    const result = await graphPost(`${env.META_PAGE_ID}/feed`, params);
+    const remotePostId = typeof result.id === 'string' ? result.id : '';
+    if (!remotePostId) {
+        throw new Error('Risposta Facebook priva di id post');
+    }
+
+    return { remotePostId, permalink: await fetchCarouselPermalink(remotePostId, 'permalink_url') };
+}
+
 export async function processSocialPost(post: HydratedDocument<SocialPost>): Promise<void> {
     post.status = 'processing';
     post.attempts += 1;
     await post.save();
 
     try {
-        const photo = await EventPhotoModel.findById(post.photoId);
+        let result: { remotePostId: string; permalink: string | null };
 
-        if (!photo || photo.eventId.toString() !== post.eventId.toString()) {
-            post.status = 'failed';
-            post.lastError = 'Foto non trovata';
-            await post.save();
-            return;
+        if (post.kind === 'carousel') {
+            // Ordine salvato = ordine slide: si risolvono le URL in quell'ordine.
+            const ids = post.photoIds?.length
+                ? post.photoIds.map((id) => id.toString())
+                : post.photoId
+                  ? [post.photoId.toString()]
+                  : [];
+            const photos = await EventPhotoModel.find({ _id: { $in: ids }, eventId: post.eventId });
+            const byId = new Map(photos.map((p) => [p._id.toString(), p]));
+            const invalid = ids.some((id) => {
+                const photo = byId.get(id);
+                return !photo || photo.type !== 'image' || !photo.image?.url;
+            });
+
+            if (invalid) {
+                post.status = 'failed';
+                post.lastError = 'Una foto del carosello non è più disponibile';
+                await post.save();
+                return;
+            }
+
+            const imageUrls = ids.map((id) => byId.get(id)!.image!.url);
+            result =
+                post.platform === 'facebook'
+                    ? await publishCarouselToFacebook(imageUrls, post.caption)
+                    : await publishCarouselToInstagram(imageUrls, post.caption);
+        } else {
+            const photo = post.photoId ? await EventPhotoModel.findById(post.photoId) : null;
+
+            if (!photo || photo.eventId.toString() !== post.eventId.toString()) {
+                post.status = 'failed';
+                post.lastError = 'Foto non trovata';
+                await post.save();
+                return;
+            }
+
+            const imageUrl = photo.image?.url;
+            if (!imageUrl) {
+                post.status = 'failed';
+                post.lastError = 'La foto non ha un indirizzo immagine valido';
+                await post.save();
+                return;
+            }
+
+            result =
+                post.platform === 'facebook'
+                    ? await publishToFacebook(imageUrl, post.caption)
+                    : await publishToInstagram(imageUrl, post.caption);
         }
-
-        const imageUrl = photo.image?.url;
-        if (!imageUrl) {
-            post.status = 'failed';
-            post.lastError = 'La foto non ha un indirizzo immagine valido';
-            await post.save();
-            return;
-        }
-
-        const result =
-            post.platform === 'facebook'
-                ? await publishToFacebook(imageUrl, post.caption)
-                : await publishToInstagram(imageUrl, post.caption);
 
         post.status = 'published';
         post.remotePostId = result.remotePostId;

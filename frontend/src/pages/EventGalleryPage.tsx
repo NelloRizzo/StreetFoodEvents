@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 
 import { ConfirmModal } from '../components/ConfirmModal'
 import { PhotoLikeButton } from '../components/PhotoLikeButton'
+import { SocialCarouselPanel } from '../components/SocialCarouselPanel'
 import { apiRequest } from '../lib/api'
 import { trackPhotosEmailSent } from '../lib/analytics'
 import { getDeviceId } from '../lib/device'
@@ -34,6 +35,9 @@ type SocialPostStatusInfo = {
   status: string
   permalink: string | null
   lastError: string | null
+  photoId?: string | null
+  photoIds?: string[]
+  kind?: string
 }
 
 export function EventGalleryPage() {
@@ -72,6 +76,14 @@ export function EventGalleryPage() {
   const [socialSubmitting, setSocialSubmitting] = useState(false)
   const [socialError, setSocialError] = useState('')
   const [socialPosts, setSocialPosts] = useState<SocialPostStatusInfo[] | null>(null)
+
+  /* Carosello: lista ORDINATA separata dalla selezione (Set) di stampa/email/
+     singole — qui l'ordine è l'ordine delle slide nel post unico. */
+  const [carouselIds, setCarouselIds] = useState<string[]>([])
+  const [carouselOpen, setCarouselOpen] = useState(false)
+  const [carouselSubmitting, setCarouselSubmitting] = useState(false)
+  const [carouselError, setCarouselError] = useState('')
+  const [carouselPosts, setCarouselPosts] = useState<SocialPostStatusInfo[] | null>(null)
 
   const [eventDefaultFrameId, setEventDefaultFrameId] = useState<string | null>(null)
   const [frameOptions, setFrameOptions] = useState<{ id: string; name: string }[]>([])
@@ -130,11 +142,7 @@ export function EventGalleryPage() {
     [photos, selectedIds]
   )
 
-  const openSocialModal = () => {
-    setSocialCaption(eventName)
-    setSocialError('')
-    setSocialPosts(null)
-    setSocialOpen(true)
+  const loadSocialConfig = () => {
     if (!socialConfig && eventId) {
       apiRequest<{ facebook: boolean; instagram: boolean }>(`/events/${eventId}/social/config`)
         .then((cfg) => {
@@ -142,6 +150,74 @@ export function EventGalleryPage() {
           setSocialPlatforms({ facebook: cfg.facebook, instagram: cfg.instagram })
         })
         .catch(() => setSocialConfig({ facebook: false, instagram: false }))
+    }
+  }
+
+  const openSocialModal = () => {
+    setSocialCaption(eventName)
+    setSocialError('')
+    setSocialPosts(null)
+    setSocialOpen(true)
+    loadSocialConfig()
+  }
+
+  const carouselPhotos = useMemo(
+    () =>
+      carouselIds.flatMap((id) => {
+        const photo = photos.find((p) => p.id === id && p.type === 'image' && p.image)
+        return photo
+          ? [{ id: photo.id, imageUrl: photo.image!.url, label: `#${photo.sequenceNumber}` }]
+          : []
+      }),
+    [carouselIds, photos]
+  )
+
+  const toggleCarouselPhoto = (photo: EventPhoto) => {
+    setCarouselIds((prev) => {
+      if (prev.includes(photo.id)) return prev.filter((id) => id !== photo.id)
+      if (prev.length >= 10) return prev
+      return [...prev, photo.id]
+    })
+  }
+
+  const moveCarouselPhoto = (photoId: string, direction: -1 | 1) => {
+    setCarouselIds((prev) => {
+      const index = prev.indexOf(photoId)
+      const target = index + direction
+      if (index < 0 || target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      ;[next[index], next[target]] = [next[target]!, next[index]!]
+      return next
+    })
+  }
+
+  const openCarousel = () => {
+    setCarouselError('')
+    setCarouselPosts(null)
+    setCarouselOpen(true)
+    loadSocialConfig()
+  }
+
+  const handlePublishCarousel = async (payload: { platforms: SocialPlatform[]; caption: string }) => {
+    if (!eventId || carouselSubmitting) return
+    setCarouselSubmitting(true)
+    setCarouselError('')
+    try {
+      const res = await apiRequest<{ items: SocialPostStatusInfo[] }>(`/events/${eventId}/social/posts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          photoIds: carouselPhotos.map((p) => p.id),
+          platforms: payload.platforms,
+          caption: payload.caption,
+          kind: 'carousel',
+        }),
+      })
+      setCarouselPosts(res.items)
+    } catch (err) {
+      setCarouselError(err instanceof Error ? err.message : 'Pubblicazione fallita')
+    } finally {
+      setCarouselSubmitting(false)
     }
   }
 
@@ -185,6 +261,20 @@ export function EventGalleryPage() {
 
     return () => clearInterval(timer)
   }, [socialOpen, socialPosts, eventId])
+
+  useEffect(() => {
+    if (!carouselOpen || !carouselPosts || !eventId) return
+    if (!carouselPosts.some((p) => p.status === 'pending' || p.status === 'processing')) return
+
+    const ids = carouselPosts.map((p) => p.id).join(',')
+    const timer = setInterval(() => {
+      apiRequest<{ items: SocialPostStatusInfo[] }>(`/events/${eventId}/social/posts?ids=${ids}`)
+        .then((data) => setCarouselPosts(data.items))
+        .catch(() => {})
+    }, 3000)
+
+    return () => clearInterval(timer)
+  }, [carouselOpen, carouselPosts, eventId])
 
   const themeData = eventId
     ? { themeBrand: null, themeText: null, themeSurface: null, themeHighlight: null }
@@ -487,6 +577,11 @@ export function EventGalleryPage() {
                 Pubblica sui social ({selectedSocialPhotos.length})
               </button>
             )}
+            {hasPhotoRole && displayPhotos.length > 0 && (
+              <button className={styles.printBtn} onClick={openCarousel}>
+                Carosello del giorno ({carouselIds.length}/10)
+              </button>
+            )}
             {hasPhotoRole && selectedIds.size > 0 && (
               <button className={styles.dangerBtn} onClick={handleDeleteSelected} disabled={deleting}>
                 Elimina selezionate
@@ -582,6 +677,27 @@ export function EventGalleryPage() {
                   liked={photo.liked}
                   onChange={() => { void loadPhotos() }}
                 />
+              )}
+              {hasPhotoRole && photo.type === 'image' && photo.image && (
+                <button
+                  className={`${styles.carouselBtn} ${carouselIds.includes(photo.id) ? styles.carouselBtnOn : ''}`}
+                  onClick={(e) => { e.stopPropagation(); toggleCarouselPhoto(photo) }}
+                  disabled={!carouselIds.includes(photo.id) && carouselIds.length >= 10}
+                  title={
+                    carouselIds.includes(photo.id)
+                      ? 'Togli dal carosello'
+                      : carouselIds.length >= 10
+                        ? 'Carosello pieno (10 foto)'
+                        : 'Aggiungi al carosello'
+                  }
+                  aria-label={
+                    carouselIds.includes(photo.id)
+                      ? `Togli foto ${photo.sequenceNumber} dal carosello`
+                      : `Aggiungi foto ${photo.sequenceNumber} al carosello`
+                  }
+                >
+                  {carouselIds.includes(photo.id) ? '✓' : '🎞'}
+                </button>
               )}
               {hasPrintRole && photo.type === 'image' && (
                 <>
@@ -742,6 +858,25 @@ export function EventGalleryPage() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {carouselOpen && (
+        <div className={styles.socialOverlay} onClick={() => { if (!carouselSubmitting) setCarouselOpen(false) }}>
+          <div className={styles.socialModal} onClick={(e) => e.stopPropagation()}>
+            <SocialCarouselPanel
+              photos={carouselPhotos}
+              config={socialConfig}
+              initialCaption={eventName}
+              submitting={carouselSubmitting}
+              error={carouselError}
+              results={carouselPosts}
+              onClose={() => setCarouselOpen(false)}
+              onRemove={(photoId) => setCarouselIds((prev) => prev.filter((id) => id !== photoId))}
+              onMove={moveCarouselPhoto}
+              onPublish={(payload) => { void handlePublishCarousel(payload) }}
+            />
           </div>
         </div>
       )}

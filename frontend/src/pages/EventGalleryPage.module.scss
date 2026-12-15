@@ -261,6 +261,42 @@
   background: var(--color-brand-deep);
 }
 
+.carouselBtn {
+  position: absolute;
+  bottom: 40px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  border: none;
+  cursor: pointer;
+  z-index: 1;
+
+  &:hover:not(:disabled) {
+    background: var(--color-brand);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+}
+
+.carouselBtnOn {
+  background: var(--color-brand);
+
+  &:hover {
+    background: var(--color-brand-deep);
+  }
+}
+
 .empty {
   grid-column: 1 / -1;
   color: var(--color-ink-soft);
