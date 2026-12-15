@@ -2,10 +2,16 @@
 _(ogni voce è separata dalle altre con una riga bianca)_
 
 ## Bug riscontrati in questa sessione
-- _(nessun bug aperto: vedi CHANGELOG.md)_
+- **Estrazioni — cambiando l'estrazione attiva, la sezione della pagina relativa all'estrazione selezionata non si aggiorna** (nota supervisore, Dic 2026). Ipotesi da riprodurre in `frontend/src/pages/TicketDrawsPage.tsx`: `handleActivateDraw` ricarica le estrazioni dopo il toggle `isActive`, ma `loadDraws` conserva il `selectedDrawId` precedente se quell'estrazione esiste ancora, quindi il dettaglio resta sull'estrazione selezionata prima dell'attivazione. Da verificare anche il polling di 5 s su `/api/draws/active` in `LotteryPage` e `SlideshowPage`. **Decisione: bug aperto — fix rimandato alla prossima sessione sulle estrazioni** (intervento piccolo); riprodurre prima di correggere e coprire con un test (attivare un'altra estrazione → la sezione selezionata cambia).
 
 ## Prossime Implementazioni
 - _(nessuna altra implementazione immediata è stata programmata)_
+
+- **Estrazioni — nascondere l'ultimo biglietto estratto dalle pagine pubbliche quando il premio viene ritirato** (nota supervisore, Dic 2026): oggi `/lotteria` e la slideshow mostrano sempre `drawnTicketCode` dell'estrazione attiva (`GET /api/draws/active`). **Decisione: rimandata, da implementare insieme alla voce successiva** — le due sono lo stesso flusso: l'azione admin «premio ritirato» segna il vincitore come ritirato e da quel momento le pagine pubbliche omettono il codice (il biglietto resta estratto e fuori dal sorteggio: non si tocca `drawnAt`, si aggiunge un flag/esito). Finché non esiste lo storico con l'esito, nascondere il codice perderebbe l'unica traccia del vincitore.
+
+- **Estrazioni — storico delle estrazioni (entrambi gli scope) con esito ritirato / non ritirato** (nota supervisore, Dic 2026): oggi esiste solo lo snapshot dell'ultimo estratto (`drawnTicketCode/drawnAt/drawnScope`) e `resetDraw` azzera tutto. **Decisione: rimandata** — prerequisito della voce precedente. Disegno: record di storico immutabile per estrazione (codice, scope `inPlay|all`, `drawnAt`, `ritiratoAt` nullo finché il premio non è ritirato), scritto a ogni estrazione e **non cancellato da `resetDraw`** (il reset continua a liberare i biglietti per una nuova estrazione, ma lo storico resta); vista admin nel pannello `/admin/draws`.
+
+- **Estrazioni — eliminazione massiva dei biglietti selezionati ed eliminazione completa di tutti i biglietti di un'estrazione** (nota supervisore, Dic 2026): oggi nel pannello admin ci sono bulk «metti/togli dal gioco» ed eliminazione singola, ma niente bulk-delete né delete-all. **Decisione: rimandata, priorità bassa** — è distruttiva e oggi si ricorre a eliminazione singola/reimport, quindi non blocca l'uso dal vivo. Quando si fa: endpoint dedicati (bulk per `ids`, delete-all per estrazione intera a prescindere dal filtro attivo), `ConfirmModal` danger con il conteggio, e regole esplicite per il biglietto estratto nella selezione (come oggi: lo snapshot si svuota) e per i bloccati `userLocked`.
 
 ## Debiti tecnici noti
 
