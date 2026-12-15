@@ -99,6 +99,29 @@ describe('TicketDrawsPage', () => {
     )
   })
 
+  it('attivando un altra estrazione la seleziona e mostra i suoi biglietti', async () => {
+    /* Bug del supervisore: attivare un'estrazione non cambiava la sezione
+       dell'estrazione selezionata, che restava quella precedente. */
+    const second: TicketDraw = { ...draw, id: 'd2', name: 'Lotteria di Capodanno', isActive: false }
+    fetchDraws
+      .mockResolvedValueOnce({ items: [draw, second] })
+      .mockResolvedValueOnce({
+        items: [{ ...draw, isActive: false }, { ...second, isActive: true }],
+      })
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attiva' }))
+
+    await waitFor(() => expect(updateDraw).toHaveBeenCalledWith('d2', { isActive: true }))
+    await waitFor(() =>
+      expect(fetchDrawTickets).toHaveBeenCalledWith(
+        'd2',
+        expect.objectContaining({ search: '', filter: 'all', page: 1 }),
+      ),
+    )
+  })
+
   it('toglie dal gioco solo i biglietti selezionati', async () => {
     render(<TicketDrawsPage />)
     await screen.findByText('AB12')

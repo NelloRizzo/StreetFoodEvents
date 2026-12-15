@@ -232,8 +232,15 @@ export function TicketDrawsPage() {
 
   const handleActivateDraw = async (draw: TicketDraw) => {
     try {
-      await updateDraw(draw.id, { isActive: !draw.isActive })
+      const activating = !draw.isActive
+      await updateDraw(draw.id, { isActive: activating })
       await loadDraws()
+      /* Appena attivata, l'estrazione diventa quella selezionata: senza,
+         `loadDraws` conserva la selezione precedente (che esiste ancora) e
+         la sezione biglietti continua a mostrare quella vecchia. La
+         disattivazione invece non cambia selezione: l'estrazione resta
+         gestibile, è solo più attiva in slideshow. */
+      if (activating) setSelectedDrawId(draw.id)
     } catch (error) {
       showAlert('Errore', error instanceof Error ? error.message : 'Attivazione non riuscita.')
     }

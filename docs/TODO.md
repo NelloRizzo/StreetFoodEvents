@@ -2,7 +2,7 @@
 _(ogni voce è separata dalle altre con una riga bianca)_
 
 ## Bug riscontrati in questa sessione
-- **Estrazioni — cambiando l'estrazione attiva, la sezione della pagina relativa all'estrazione selezionata non si aggiorna** (nota supervisore, Dic 2026). Ipotesi da riprodurre in `frontend/src/pages/TicketDrawsPage.tsx`: `handleActivateDraw` ricarica le estrazioni dopo il toggle `isActive`, ma `loadDraws` conserva il `selectedDrawId` precedente se quell'estrazione esiste ancora, quindi il dettaglio resta sull'estrazione selezionata prima dell'attivazione. Da verificare anche il polling di 5 s su `/api/draws/active` in `LotteryPage` e `SlideshowPage`. **Decisione: bug aperto — fix rimandato alla prossima sessione sulle estrazioni** (intervento piccolo); riprodurre prima di correggere e coprire con un test (attivare un'altra estrazione → la sezione selezionata cambia).
+- _(nessun bug aperto: vedi CHANGELOG.md)_
 
 ## Prossime Implementazioni
 - _(nessuna altra implementazione immediata è stata programmata)_
