@@ -50,6 +50,7 @@ const fetchDrawTickets = vi.fn<AnyAsync>(async () => ({
   counts,
 }))
 const setDrawTicketsInPlay = vi.fn<AnyAsync>(async () => ({ updated: 2 }))
+const setAllDrawTicketsInPlay = vi.fn<AnyAsync>(async () => ({ updated: 2 }))
 const extractDrawTicket = vi.fn<AnyAsync>(async () => ({
   item: { ...draw, drawnTicketCode: 'AB12' },
   ticket: { id: 't1', code: 'AB12' },
@@ -72,6 +73,7 @@ vi.mock('../../lib/draws', () => ({
   fetchDraws: () => fetchDraws(),
   fetchDrawTickets: (...args: unknown[]) => fetchDrawTickets(...args),
   setDrawTicketsInPlay: (...args: unknown[]) => setDrawTicketsInPlay(...args),
+  setAllDrawTicketsInPlay: (...args: unknown[]) => setAllDrawTicketsInPlay(...args),
   extractDrawTicket: (...args: unknown[]) => extractDrawTicket(...args),
   addDrawTickets: (...args: unknown[]) => addDrawTickets(...args),
   updateDrawTicket: (...args: unknown[]) => updateDrawTicket(...args),
@@ -330,6 +332,28 @@ describe('TicketDrawsPage', () => {
     )
     /* "In gioco" e' anche il nome di un filtro: la pill sulla riga e' uno span. */
     expect(screen.getByText('In gioco', { selector: 'span' })).toBeInTheDocument()
+  })
+
+  it('mette in gioco tutta la tiratura dopo la conferma, non solo la pagina', async () => {
+    /* Con migliaia di biglietti la selezione pagina per pagina (50) non e' un
+       flusso reale: il pulsante "tutti" chiama il bulk lato server con `all`. */
+    const outTickets = tickets.map((t) => ({ ...t, inPlay: false }))
+    fetchDrawTickets.mockResolvedValueOnce({
+      items: outTickets,
+      page: 1,
+      limit: 50,
+      filteredTotal: outTickets.length,
+      totalPages: 1,
+      counts: { ...counts, inPlay: 0, available: 0 },
+    })
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.click(screen.getByRole('button', { name: /Metti in gioco tutti/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Metti in gioco tutto' }))
+
+    await waitFor(() => expect(setAllDrawTicketsInPlay).toHaveBeenCalledWith('d1', true))
+    expect(setDrawTicketsInPlay).not.toHaveBeenCalled()
   })
 
   it('elimina tutti i biglietti dopo la conferma', async () => {

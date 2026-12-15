@@ -123,6 +123,15 @@ export function setDrawTicketsInPlay(drawId: string, ids: string[], inPlay: bool
   })
 }
 
+/** Mette in gioco TUTTA la tiratura dell'estrazione, non solo la pagina
+ * corrente (con i suoi filtri): lato server e' lo stesso bulk con `all`. */
+export function setAllDrawTicketsInPlay(drawId: string, inPlay: boolean) {
+  return apiRequest<{ updated: number }>(`/draws/${drawId}/tickets/bulk-in-play`, {
+    method: 'POST',
+    bodyJson: { all: true, inPlay },
+  })
+}
+
 /** Elimina in blocco i biglietti selezionati. Lo storico delle estrazioni
  * non viene toccato: i codici eliminati restano registrati come estratti. */
 export function deleteDrawTickets(drawId: string, ids: string[]) {

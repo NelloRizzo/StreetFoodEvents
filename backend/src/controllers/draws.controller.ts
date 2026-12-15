@@ -433,16 +433,20 @@ export async function bulkSetInPlay(req: Request, res: Response) {
     const draw = await findDrawOrRespond(req.params.drawId, res);
     if (!draw) return;
 
+    /* `all: true` = tutta la tiratura dell'estrazione, non solo gli id
+     * selezionati nella pagina corrente dell'admin (che ne mostra 50 alla
+     * volta): il pannello lo usa per "Metti in gioco tutti". */
+    const all = req.body?.all === true;
     const ids = Array.isArray(req.body.ids) ? req.body.ids : [];
     const validIds = ids.filter((id: unknown): id is string => typeof id === 'string' && Types.ObjectId.isValid(id));
-    if (validIds.length === 0) {
+    if (!all && validIds.length === 0) {
         return res.status(400).json({ message: 'Seleziona almeno un biglietto' });
     }
     if (typeof req.body.inPlay !== 'boolean') {
         return res.status(400).json({ message: 'Valore "in gioco" mancante' });
     }
     const result = await DrawTicketModel.updateMany(
-        { drawId: draw._id, _id: { $in: validIds } },
+        all ? { drawId: draw._id } : { drawId: draw._id, _id: { $in: validIds } },
         req.body.inPlay
             ? { inPlay: true, userLocked: false }
             : { inPlay: false }

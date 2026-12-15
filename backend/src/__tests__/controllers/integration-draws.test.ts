@@ -288,6 +288,45 @@ describe('Integration: draws', () => {
         expect(String(three!._id)).toBe(String(fresh[2]!._id));
     });
 
+    it('puts every ticket of the draw in play with all:true, without touching other draws', async () => {
+        const draw = await createDraw('Tutti in gioco');
+        const other = await createDraw('Altra estrazione');
+        await DrawTicketModel.create([
+            { drawId: draw._id, code: 'A1', inPlay: false },
+            { drawId: draw._id, code: 'A2', inPlay: true },
+            /* Vincente «tra tutti» riammesso in blocco: inPlay e blocco azzerati. */
+            { drawId: draw._id, code: 'A3', inPlay: false, userLocked: true }
+        ]);
+        const foreign = await DrawTicketModel.create({
+            drawId: other._id,
+            code: 'XX',
+            inPlay: false,
+            userLocked: true
+        });
+
+        const forbidden = await request(app)
+            .post(`/api/draws/${draw._id}/tickets/bulk-in-play`)
+            .set('Cookie', cookie(userToken))
+            .send({ all: true, inPlay: true });
+        expect(forbidden.status).toBe(403);
+
+        /* Nessun id: conta il flag `all`, non la selezione della pagina. */
+        const res = await request(app)
+            .post(`/api/draws/${draw._id}/tickets/bulk-in-play`)
+            .set('Cookie', cookie(adminToken))
+            .send({ all: true, inPlay: true });
+        expect(res.status).toBe(200);
+        /* Almeno i due documenti davvero cambiati (A1 fuori gioco, A3 bloccato);
+           Mongo puo' contare anche A2, gia' in gioco, per il $set di userLocked. */
+        expect(res.body.updated).toBeGreaterThanOrEqual(2);
+
+        const fresh = await DrawTicketModel.find({ drawId: draw._id }).sort({ code: 1 });
+        expect(fresh.map((t) => t.inPlay)).toEqual([true, true, true]);
+        expect(fresh.map((t) => t.userLocked)).toEqual([false, false, false]);
+        expect((await DrawTicketModel.findById(foreign._id))?.inPlay).toBe(false);
+        expect((await DrawTicketModel.findById(foreign._id))?.userLocked).toBe(true);
+    });
+
     it('extracts only in-play, not-yet-drawn tickets and snapshots the result', async () => {
         const draw = await createDraw('Estrazione live');
         await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });

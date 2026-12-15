@@ -15,6 +15,7 @@ import {
   fetchDrawTickets,
   fetchDraws,
   resetDraw,
+  setAllDrawTicketsInPlay,
   setDrawTicketsInPlay,
   updateDraw,
   updateDrawTicket,
@@ -110,6 +111,7 @@ export function TicketDrawsPage() {
   const [resetConfirm, setResetConfirm] = useState(false)
   const [claimConfirm, setClaimConfirm] = useState(false)
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false)
+  const [putAllInPlayConfirm, setPutAllInPlayConfirm] = useState(false)
   const [deleteAllConfirm, setDeleteAllConfirm] = useState(false)
   const [modal, setModal] = useState<ModalState>({ open: false, variant: 'alert', title: '', message: '' })
 
@@ -356,6 +358,25 @@ export function TicketDrawsPage() {
       setUploadInfo(
         `${res.updated} biglietti ${inPlay ? 'messi in gioco' : 'togliati dal gioco'}.`,
       )
+      await loadTickets(selectedDrawId)
+      refreshDrawsSilently()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Aggiornamento non riuscito.')
+    }
+  }
+
+  /* "Metti in gioco tutti": opera sull'intera tiratura (lato server), non
+     sulla selezione della pagina corrente — con migliaia di biglietti
+     selezionarli 50 alla volta non e' un flusso reale. Come per il toggle
+     singolo/in blocco, rimettere in gioco azzera anche il blocco dei
+     vincenti «tra tutti». */
+  const confirmPutAllInPlay = async () => {
+    if (!selectedDrawId) return
+    setPutAllInPlayConfirm(false)
+    try {
+      const res = await setAllDrawTicketsInPlay(selectedDrawId, true)
+      setSelectedIds(new Set())
+      setUploadInfo(`${res.updated} biglietti messi in gioco (tutta la tiratura).`)
       await loadTickets(selectedDrawId)
       refreshDrawsSilently()
     } catch (error) {
@@ -751,6 +772,14 @@ export function TicketDrawsPage() {
                     Metti in gioco
                   </button>
                   <button
+                    className={styles.toggleBtn}
+                    onClick={() => setPutAllInPlayConfirm(true)}
+                    disabled={counts.total === 0 || counts.inPlay === counts.total}
+                    title="Mette in gioco tutti i biglietti dell'estrazione, a prescindere da pagina, ricerca e filtri (i biglietti bloccati vengono riammessi)"
+                  >
+                    Metti in gioco tutti ({counts.total})
+                  </button>
+                  <button
                     className={styles.ghostBtn}
                     onClick={() => handleBulkInPlay(false)}
                     disabled={selectedIds.size === 0}
@@ -997,6 +1026,16 @@ export function TicketDrawsPage() {
         confirmLabel="Elimina"
         onConfirm={confirmDeleteTicket}
         onCancel={() => setDeleteTicketTarget(null)}
+      />
+
+      <ConfirmModal
+        open={putAllInPlayConfirm}
+        variant="confirm"
+        title="Mettere in gioco tutti i biglietti?"
+        message={`Tutti i ${counts.total} biglietti di questa estrazione verranno messi in gioco, a prescindere da pagina, ricerca e filtri attivi. Anche i biglietti bloccati (vincenti «tra tutti») vengono riammessi: il blocco viene azzerato.`}
+        confirmLabel="Metti in gioco tutto"
+        onConfirm={confirmPutAllInPlay}
+        onCancel={() => setPutAllInPlayConfirm(false)}
       />
 
       <ConfirmModal
