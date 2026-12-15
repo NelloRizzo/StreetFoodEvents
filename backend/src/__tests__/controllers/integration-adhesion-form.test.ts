@@ -132,6 +132,15 @@ describe('Integration — Adhesion Form', () => {
 
         const standData = item.sections.find((s: { slug: string }) => s.slug === 'stand-data');
         expect(standData.generatedFrom).toBeNull();
+
+        const deposit = item.sections.find((s: { slug: string }) => s.slug === 'deposit');
+        expect(deposit.content).toContain('imputata al prezzo di partecipazione');
+        expect(deposit.content).toContain('restituita');
+        expect(deposit.content).not.toContain('mancato/pervenuto');
+
+        const regulation = item.sections.find((s: { slug: string }) => s.slug === 'regulation');
+        expect(regulation.content).toContain('igiene/HACCP e allergeni');
+        expect(regulation.content).toContain('non sanate dopo diffida');
     });
 
     it('exposes the generated form publicly', async () => {

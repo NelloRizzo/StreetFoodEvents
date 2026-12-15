@@ -13,7 +13,7 @@ const GUIDED_SLUGS = ['event-header', 'currency', 'fees'] as const;
  * (nuova sezione, rimozione, rinumerazione). Va nel fingerprint perché i
  * moduli già generati risultino "stale" e l'admin li rigeneri.
  */
-const TEMPLATE_VERSION = 3;
+const TEMPLATE_VERSION = 4;
 
 export interface AdhesionSectionInput {
     slug: string;
@@ -329,7 +329,7 @@ function staticSections(): GeneratedSection[] {
             generatedFrom: null,
             content: [
                 `<p>Caparra versata: \u20AC ____________</p>`,
-                `<p><strong>Non rimborsabile:</strong> il sottoscritto <strong>prende atto</strong> che la caparra non sarà restituita in caso di recesso o di mancato/pervenuto rifiuto dell'adesione per dati non conformi, e potrà essere stornata dal prezzo di partecipazione o dalle trattenute sulle vendite.</p>`,
+                `<p><strong>Caparra (Art. 2 del regolamento):</strong> il sottoscritto <strong>prende atto</strong> che la caparra è imputata al prezzo di partecipazione (non compensata sulle commissioni di Sezione F); è <strong>restituita</strong> se l'adesione è rifiutata dall'organizzatore, se il posto non è assegnato o se la manifestazione è annullata/rinviata senza conferma; è <strong>trattenuta</strong> in caso di recesso dello stand dopo la scadenza di adesione o di dichiarazioni non veritiere su requisiti essenziali.</p>`,
                 `<p><strong>Ricevuta di pagamento (compilata dall'organizzatore):</strong></p>`,
                 `<p>Importo ricevuto: \u20AC ____________</p>`,
                 `<p>Data pagamento: ____ / ____ / ________</p>`,
@@ -343,8 +343,8 @@ function staticSections(): GeneratedSection[] {
             title: 'Sezione I — Regolamento e clausola di esclusione',
             generatedFrom: null,
             content: [
-                `<p>Il sottoscritto dichiara di avere letto, compreso e <strong>accettato integralmente</strong> il regolamento della manifestazione (orari, montaggio/smontaggio, pulizia, gestione rifiuti, rumore, divieti, postazioni) di cui alla versione *__________* (data ____ / ____ / ________).</p>`,
-                `<p><strong>Clausola di esclusione.</strong> La violazione delle regole di cui sopra autorizza l'organizzatore, a propria discrezione e senza alcun indennizzo, ad <strong>escludere lo stand dalla manifestazione</strong>, con sospensione immediata dell'attività, perdita del posto assegnato e della caparra versata, fermo restando il pagamento dei corrispettivi già maturati.</p>`,
+                `<p>Il sottoscritto dichiara di avere letto, compreso e <strong>accettato integralmente</strong> il regolamento della manifestazione allegato (orari e montaggio/smontaggio, spazio assegnato e divieti, igiene/HACCP e allergeni, ambiente e rifiuti, rumore, sicurezza e assicurazione, moneta e liquidazione, privacy, annullamento dell'evento) di cui alla versione __________ (data ____ / ____ / ________).</p>`,
+                `<p><strong>Clausola di esclusione (Art. 9 del regolamento).</strong> Per violazioni gravi o reiterate, ovvero non sanate dopo diffida, l'organizzatore può <strong>escludere lo stand dalla manifestazione</strong> (sospensione immediata solo in caso di pericolo imminente), con perdita del posto assegnato e conseguenze su caparra e corrispettivi secondo gli Artt. 2 e 9 del regolamento allegato.</p>`,
                 `<p>\u2610 <strong>Accettazione regolamento</strong> (barrare obbligatorio)</p>`,
                 `<p>\u2610 <strong>Accettazione clausola di esclusione</strong> (barrare obbligatorio)</p>`,
                 `<p><strong>Firma gestore stand:</strong> ______________________</p>`,
