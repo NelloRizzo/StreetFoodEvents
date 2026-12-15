@@ -64,6 +64,7 @@ const resetDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
 const createDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
 const updateDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
 const deleteDraw = vi.fn<AnyAsync>(async () => null)
+const fetchDrawHistory = vi.fn<AnyAsync>(async () => ({ items: [] }))
 
 vi.mock('../../lib/draws', () => ({
   fetchDraws: () => fetchDraws(),
@@ -78,6 +79,7 @@ vi.mock('../../lib/draws', () => ({
   createDraw: (...args: unknown[]) => createDraw(...args),
   updateDraw: (...args: unknown[]) => updateDraw(...args),
   deleteDraw: (...args: unknown[]) => deleteDraw(...args),
+  fetchDrawHistory: (...args: unknown[]) => fetchDrawHistory(...args),
 }))
 
 beforeEach(() => {
@@ -220,6 +222,39 @@ describe('TicketDrawsPage', () => {
     const inlineLinks = screen.getAllByRole('link', { name: '/lotteria' })
     expect(inlineLinks).toHaveLength(1)
     expect(inlineLinks[0]).toHaveAttribute('href', '/lotteria')
+  })
+
+  it('mostra lo storico con l esito ritirato e non ritirato', async () => {
+    fetchDrawHistory.mockResolvedValueOnce({
+      items: [
+        {
+          id: 'h2',
+          drawId: 'd1',
+          ticketId: 't2',
+          code: 'CD34',
+          scope: 'all',
+          drawnAt: '2026-12-15T11:00:00.000Z',
+          claimedAt: null,
+        },
+        {
+          id: 'h1',
+          drawId: 'd1',
+          ticketId: 't1',
+          code: 'AB12',
+          scope: 'inPlay',
+          drawnAt: '2026-12-15T10:00:00.000Z',
+          claimedAt: '2026-12-15T10:05:00.000Z',
+        },
+      ],
+    })
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    expect(await screen.findByText(/Storico estrazioni \(2\)/)).toBeInTheDocument()
+    expect(fetchDrawHistory).toHaveBeenCalledWith('d1')
+    expect(screen.getByText('Ritirato')).toBeInTheDocument()
+    expect(screen.getByText('Non ritirato')).toBeInTheDocument()
+    expect(screen.getByText('Tra tutti i biglietti')).toBeInTheDocument()
   })
 
   it('puo importare subito in gioco con la spunta', async () => {

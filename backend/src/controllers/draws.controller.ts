@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import * as qrcode from 'qrcode';
 
+import { DrawHistoryModel } from '../models/draw-history.model';
 import { DrawTicketModel } from '../models/draw-ticket.model';
 import { TicketDrawModel } from '../models/ticket-draw.model';
 
@@ -98,6 +99,18 @@ function toDrawResponse(draw: InstanceType<typeof TicketDrawModel>, counts: Draw
         drawnClaimedAt: draw.drawnClaimedAt,
         counts,
         createdAt: draw.createdAt
+    };
+}
+
+function toHistoryResponse(entry: InstanceType<typeof DrawHistoryModel>) {
+    return {
+        id: entry._id.toString(),
+        drawId: entry.drawId.toString(),
+        ticketId: entry.ticketId ? String(entry.ticketId) : null,
+        code: entry.code,
+        scope: entry.scope,
+        drawnAt: entry.drawnAt,
+        claimedAt: entry.claimedAt
     };
 }
 
@@ -336,6 +349,7 @@ export async function deleteDraw(req: Request, res: Response) {
         return res.status(404).json({ message: 'Estrazione non trovata' });
     }
     await DrawTicketModel.deleteMany({ drawId: draw._id });
+    await DrawHistoryModel.deleteMany({ drawId: draw._id });
     return res.status(204).send();
 }
 
@@ -564,6 +578,17 @@ export async function extractTicket(req: Request, res: Response) {
         draw.drawnClaimedAt = null;
         await draw.save();
 
+        /* Lo storico nasce con l'estrazione ed è indipendente dallo
+         * snapshot: sopravvive ad azzeramenti ed eliminazioni del biglietto. */
+        await DrawHistoryModel.create({
+            drawId: draw._id,
+            ticketId: updated._id,
+            code: updated.code,
+            scope,
+            drawnAt: now,
+            claimedAt: null
+        });
+
         const counts = await getDrawCounts(draw._id);
         return res.status(200).json({
             item: toDrawResponse(draw, counts),
@@ -589,12 +614,37 @@ export async function claimDrawnTicket(req: Request, res: Response) {
         });
     }
     if (!draw.drawnClaimedAt) {
-        draw.drawnClaimedAt = new Date();
+        const now = new Date();
+        draw.drawnClaimedAt = now;
         await draw.save();
+        /* Stesso istante sullo storico: è l'esito della riga appena scritta
+         * dall'estrazione. Le estrazioni fatte prima dello storico non hanno
+         * una riga e semplicemente non vengono aggiornate. */
+        await DrawHistoryModel.findOneAndUpdate(
+            { drawId: draw._id, ticketId: draw.drawnTicketId, claimedAt: null },
+            { claimedAt: now },
+            { sort: { drawnAt: -1 } }
+        );
     }
 
     const counts = await getDrawCounts(draw._id);
     return res.status(200).json({ item: toDrawResponse(draw, counts) });
+}
+
+/* Storico delle estrazioni di una draw, dalla più recente alla più vecchia.
+ * Solo admin: qui ci sono anche i codici dei premi già ritirati. */
+export async function listDrawHistory(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    const limit = Math.min(
+        MAX_TICKETS_PAGE,
+        Math.max(1, Number(req.query.limit) || 100)
+    );
+    const items = await DrawHistoryModel.find({ drawId: draw._id })
+        .sort({ drawnAt: -1, _id: -1 })
+        .limit(limit);
+    return res.status(200).json({ items: items.map(toHistoryResponse) });
 }
 
 /* Registrazione pubblica del biglietto: ammette al sorteggio un codice gia'

@@ -10,6 +10,7 @@ import {
     drawQrCode,
     extractTicket,
     getActiveDraw,
+    listDrawHistory,
     listDraws,
     listTickets,
     registerTicket,
@@ -82,6 +83,13 @@ drawsRouter.post(
     asyncHandler(authMiddleware),
     asyncHandler(hasRole(['platform-admin'])),
     asyncHandler(claimDrawnTicket)
+);
+
+drawsRouter.get(
+    '/:drawId/history',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(listDrawHistory)
 );
 
 drawsRouter.post(

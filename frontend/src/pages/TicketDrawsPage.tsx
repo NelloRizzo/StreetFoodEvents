@@ -9,6 +9,7 @@ import {
   deleteDraw,
   deleteDrawTicket,
   extractDrawTicket,
+  fetchDrawHistory,
   fetchDrawTickets,
   fetchDraws,
   resetDraw,
@@ -16,6 +17,7 @@ import {
   updateDraw,
   updateDrawTicket,
   type DrawCounts,
+  type DrawHistoryEntry,
   type DrawScope,
   type DrawTicket,
   type TicketDraw,
@@ -79,6 +81,7 @@ export function TicketDrawsPage() {
   const [renameDraft, setRenameDraft] = useState('')
 
   const [tickets, setTickets] = useState<DrawTicket[]>([])
+  const [history, setHistory] = useState<DrawHistoryEntry[]>([])
   const [counts, setCounts] = useState<DrawCounts>(EMPTY_COUNTS)
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
@@ -156,10 +159,30 @@ export function TicketDrawsPage() {
     }
   }
 
+  const loadHistory = async (drawId: string) => {
+    try {
+      const res = await fetchDrawHistory(drawId)
+      setHistory(res.items)
+    } catch {
+      showAlert('Errore', 'Caricamento storico non riuscito.')
+    }
+  }
+
   useEffect(() => {
     void loadDraws()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  /* Lo storico segue l'estrazione selezionata e sopravvive agli azzeramenti:
+     si ricarica al cambio di selezione e dopo estrazione/ritiro. */
+  useEffect(() => {
+    if (!selectedDrawId) {
+      setHistory([])
+      return
+    }
+    void loadHistory(selectedDrawId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDrawId])
 
   /* Il filtro di ricerca cambia una query string: un debounce evita una
      richiesta per ogni tasto premuto su liste da migliaia di biglietti. */
@@ -390,6 +413,7 @@ export function TicketDrawsPage() {
         at: res.item.drawnAt ?? new Date().toISOString(),
         scope,
       })
+      await loadHistory(selectedDrawId)
       await loadTickets(selectedDrawId)
       refreshDrawsSilently()
     } catch (error) {
@@ -411,6 +435,7 @@ export function TicketDrawsPage() {
       const res = await claimDrawnTicket(selectedDrawId)
       setDraws((prev) => prev.map((d) => (d.id === res.item.id ? res.item : d)))
       setLastResult(null)
+      await loadHistory(selectedDrawId)
     } catch (error) {
       showAlert('Errore', error instanceof Error ? error.message : 'Operazione non riuscita.')
     }
@@ -802,6 +827,52 @@ export function TicketDrawsPage() {
                     >
                       Successiva →
                     </button>
+                  </div>
+                </div>
+
+                <div className={styles.historySection}>
+                  <h3 className={styles.sectionTitle}>Storico estrazioni ({history.length})</h3>
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table}>
+                      <thead>
+                        <tr>
+                          <th>Codice</th>
+                          <th>Estratto il</th>
+                          <th>Ambito</th>
+                          <th>Esito</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {history.map((entry) => (
+                          <tr key={entry.id}>
+                            <td className={styles.codeCell}>{entry.code}</td>
+                            <td className={styles.dateCell}>{formatDateTime(entry.drawnAt)}</td>
+                            <td>
+                              {entry.scope === 'all' ? 'Tra tutti i biglietti' : 'Tra i biglietti in gioco'}
+                            </td>
+                            <td>
+                              <span
+                                className={`${styles.pill} ${entry.claimedAt ? styles.pillOn : styles.pillOff}`}
+                              >
+                                {entry.claimedAt ? 'Ritirato' : 'Non ritirato'}
+                              </span>
+                              {entry.claimedAt && (
+                                <span className={styles.dateCell}>
+                                  il {formatDateTime(entry.claimedAt)}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {history.length === 0 && (
+                          <tr>
+                            <td colSpan={4} className={styles.emptyCell}>
+                              Nessuna estrazione registrata per questa estrazione.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </>

@@ -49,6 +49,18 @@ export type DrawTicket = {
   createdAt: string
 }
 
+/** Una riga dello storico: un biglietto estratto, da quale scope è uscito e
+ * se il premio è stato ritirato (`claimedAt` valorizzato). */
+export type DrawHistoryEntry = {
+  id: string
+  drawId: string
+  ticketId: string | null
+  code: string
+  scope: DrawScope
+  drawnAt: string
+  claimedAt: string | null
+}
+
 export type TicketFilter = 'all' | 'inPlay' | 'outPlay' | 'drawn'
 
 export type DrawTicketsResponse = {
@@ -131,6 +143,10 @@ export function extractDrawTicket(drawId: string, scope: DrawScope = 'inPlay') {
     `/draws/${drawId}/draw`,
     { method: 'POST', bodyJson: { scope } },
   )
+}
+
+export function fetchDrawHistory(drawId: string) {
+  return apiRequest<{ items: DrawHistoryEntry[] }>(`/draws/${drawId}/history`)
 }
 
 /** Segna come ritirato il premio dell'ultimo biglietto estratto: da qui in

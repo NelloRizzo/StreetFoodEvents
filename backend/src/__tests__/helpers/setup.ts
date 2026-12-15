@@ -42,6 +42,7 @@ const collectionsToClear = [
     'advertisements',
     'ticketdraws',
     'drawtickets',
+    'drawhistories',
     'reviews',
     'blogcategories',
     'blogposts',

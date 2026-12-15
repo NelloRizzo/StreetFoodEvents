@@ -653,3 +653,9 @@
   display: flex;
   gap: 0.5rem;
 }
+
+/* Storico estrazioni: sotto la tabella biglietti, separato dai filtri perché
+   non è una lista di tiratura — sopravvive ad azzeramenti ed eliminazioni. */
+.historySection {
+  margin-top: 1.25rem;
+}

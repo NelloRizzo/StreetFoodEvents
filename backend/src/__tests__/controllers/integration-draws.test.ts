@@ -3,6 +3,7 @@ import type { Express } from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { DrawHistoryModel } from '../../models/draw-history.model';
 import { DrawTicketModel } from '../../models/draw-ticket.model';
 import { RoleModel } from '../../models/role.model';
 import { SessionModel } from '../../models/session.model';
@@ -586,6 +587,79 @@ describe('Integration: draws', () => {
         const res = await request(app).get('/api/draws/active');
         expect(res.status).toBe(200);
         expect(res.body.item).toBeNull();
+    });
+
+    it('records every extraction in the history with its outcome, surviving reset and ticket deletion', async () => {
+        const draw = await createDraw('Storico');
+        await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });
+        await DrawTicketModel.create([
+            { drawId: draw._id, code: 'H1', inPlay: true },
+            { drawId: draw._id, code: 'H2', inPlay: true },
+            { drawId: draw._id, code: 'H3', inPlay: false }
+        ]);
+
+        /* Lo storico è admin-only. */
+        const forbidden = await request(app)
+            .get(`/api/draws/${draw._id}/history`)
+            .set('Cookie', cookie(userToken));
+        expect(forbidden.status).toBe(403);
+
+        const first = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(first.status).toBe(200);
+
+        const claimed = await request(app)
+            .post(`/api/draws/${draw._id}/claim-drawn`)
+            .set('Cookie', cookie(adminToken));
+        expect(claimed.status).toBe(200);
+
+        /* Seconda estrazione, dall'altro scope. */
+        const second = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken))
+            .send({ scope: 'all' });
+        expect(second.status).toBe(200);
+
+        const history = await request(app)
+            .get(`/api/draws/${draw._id}/history`)
+            .set('Cookie', cookie(adminToken));
+        expect(history.status).toBe(200);
+        expect(history.body.items).toHaveLength(2);
+        /* Ordine: la più recente prima. */
+        expect(history.body.items[0].code).toBe(second.body.ticket.code);
+        expect(history.body.items[0].scope).toBe('all');
+        expect(history.body.items[0].claimedAt).toBeNull();
+        expect(history.body.items[1].code).toBe(first.body.ticket.code);
+        expect(history.body.items[1].scope).toBe('inPlay');
+        expect(history.body.items[1].claimedAt).toBe(claimed.body.item.drawnClaimedAt);
+        expect(history.body.items[1].drawnAt).toBeTruthy();
+
+        /* Il reset NON cancella lo storico: rimette in gioco i biglietti,
+         * ma il fatto che quei codici hanno vinto resta registrato. */
+        const reset = await request(app)
+            .post(`/api/draws/${draw._id}/reset`)
+            .set('Cookie', cookie(adminToken));
+        expect(reset.status).toBe(200);
+        expect(await DrawHistoryModel.countDocuments({ drawId: draw._id })).toBe(2);
+
+        /* Nemmeno l'eliminazione del biglietto: il codice è sulla riga di
+         * storico, non va perso con la tiratura. */
+        await DrawTicketModel.deleteOne({ drawId: draw._id, code: first.body.ticket.code });
+        const afterDelete = await request(app)
+            .get(`/api/draws/${draw._id}/history`)
+            .set('Cookie', cookie(adminToken));
+        expect(afterDelete.body.items).toHaveLength(2);
+        expect(afterDelete.body.items.map((i: { code: string }) => i.code)).toContain(
+            first.body.ticket.code
+        );
+
+        /* Eliminare l'estrazione elimina anche il suo storico. */
+        const removed = await request(app)
+            .delete(`/api/draws/${draw._id}`)
+            .set('Cookie', cookie(adminToken));
+        expect(removed.status).toBe(204);
+        expect(await DrawHistoryModel.countDocuments()).toBe(0);
     });
 
     it('hides the drawn code from public pages once the prize is claimed', async () => {

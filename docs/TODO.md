@@ -7,8 +7,6 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 ## Prossime Implementazioni
 - _(nessuna altra implementazione immediata è stata programmata)_
 
-- **Estrazioni — storico delle estrazioni (entrambi gli scope) con esito ritirato / non ritirato** (nota supervisore, Dic 2026): oggi esiste solo lo snapshot dell'ultimo estratto (`drawnTicketCode/drawnAt/drawnScope`) e `resetDraw` azzera tutto. **Decisione: rimandata** — prerequisito della voce precedente. Disegno: record di storico immutabile per estrazione (codice, scope `inPlay|all`, `drawnAt`, `ritiratoAt` nullo finché il premio non è ritirato), scritto a ogni estrazione e **non cancellato da `resetDraw`** (il reset continua a liberare i biglietti per una nuova estrazione, ma lo storico resta); vista admin nel pannello `/admin/draws`.
-
 - **Estrazioni — eliminazione massiva dei biglietti selezionati ed eliminazione completa di tutti i biglietti di un'estrazione** (nota supervisore, Dic 2026): oggi nel pannello admin ci sono bulk «metti/togli dal gioco» ed eliminazione singola, ma niente bulk-delete né delete-all. **Decisione: rimandata, priorità bassa** — è distruttiva e oggi si ricorre a eliminazione singola/reimport, quindi non blocca l'uso dal vivo. Quando si fa: endpoint dedicati (bulk per `ids`, delete-all per estrazione intera a prescindere dal filtro attivo), `ConfirmModal` danger con il conteggio, e regole esplicite per il biglietto estratto nella selezione (come oggi: lo snapshot si svuota) e per i bloccati `userLocked`.
 
 ## Debiti tecnici noti
