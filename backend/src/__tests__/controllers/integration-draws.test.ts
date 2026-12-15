@@ -751,4 +751,106 @@ describe('Integration: draws', () => {
             .set('Cookie', cookie(adminToken));
         expect(missingTicket.status).toBe(404);
     });
+
+    it('bulk-deletes selected tickets, ignoring foreign ids and clearing the snapshot when the winner is deleted', async () => {
+        const draw = await createDraw('Bulk delete');
+        const other = await createDraw('Altra estrazione');
+        const tickets = await DrawTicketModel.create([
+            { drawId: draw._id, code: 'B1', inPlay: true },
+            { drawId: draw._id, code: 'B2', inPlay: true },
+            { drawId: draw._id, code: 'B3', inPlay: true }
+        ]);
+        const foreign = await DrawTicketModel.create({ drawId: other._id, code: 'X1', inPlay: true });
+        const winner = tickets.find((t) => t.code === 'B1')!;
+
+        /* Rendo B1 il vincitore: lo snapshot deve svuotarsi quando viene eliminato. */
+        await DrawTicketModel.updateOne({ _id: winner._id }, { drawnAt: new Date() });
+        await TicketDrawModel.updateOne(
+            { _id: draw._id },
+            {
+                drawnTicketId: winner._id,
+                drawnTicketCode: winner.code,
+                drawnAt: new Date(),
+                drawnScope: 'inPlay',
+                drawnClaimedAt: new Date()
+            }
+        );
+        await DrawHistoryModel.create({
+            drawId: draw._id,
+            ticketId: winner._id,
+            code: winner.code,
+            scope: 'inPlay',
+            drawnAt: new Date(),
+            claimedAt: new Date()
+        });
+
+        /* Niente ids validi -> 400; non-admin -> 403. */
+        const empty = await request(app)
+            .post(`/api/draws/${draw._id}/tickets/bulk-delete`)
+            .set('Cookie', cookie(adminToken))
+            .send({ ids: ['not-an-id'] });
+        expect(empty.status).toBe(400);
+        const forbidden = await request(app)
+            .post(`/api/draws/${draw._id}/tickets/bulk-delete`)
+            .set('Cookie', cookie(userToken))
+            .send({ ids: [winner._id.toString()] });
+        expect(forbidden.status).toBe(403);
+
+        const res = await request(app)
+            .post(`/api/draws/${draw._id}/tickets/bulk-delete`)
+            .set('Cookie', cookie(adminToken))
+            .send({ ids: [winner._id.toString(), foreign._id.toString(), 'not-an-id'] });
+        expect(res.status).toBe(200);
+        expect(res.body.deleted).toBe(1);
+        expect(await DrawTicketModel.countDocuments({ drawId: draw._id })).toBe(2);
+        /* Il biglietto di un'altra estrazione resta intatto (scope per drawId). */
+        expect(await DrawTicketModel.findById(foreign._id)).toBeTruthy();
+
+        const after = await TicketDrawModel.findById(draw._id);
+        expect(after?.drawnTicketId).toBeNull();
+        expect(after?.drawnTicketCode).toBeNull();
+        expect(after?.drawnClaimedAt).toBeNull();
+        /* Lo storico sopravvive all'eliminazione massiva. */
+        expect(await DrawHistoryModel.countDocuments({ drawId: draw._id })).toBe(1);
+    });
+
+    it('delete-all removes the whole draw run, clears the snapshot and keeps history', async () => {
+        const draw = await createDraw('Delete all');
+        await DrawTicketModel.create([
+            { drawId: draw._id, code: 'D1', inPlay: true },
+            { drawId: draw._id, code: 'D2', inPlay: true },
+            { drawId: draw._id, code: 'D3', inPlay: false }
+        ]);
+        const drawn = await request(app)
+            .post(`/api/draws/${draw._id}/draw`)
+            .set('Cookie', cookie(adminToken));
+        expect(drawn.status).toBe(200);
+
+        const forbidden = await request(app)
+            .delete(`/api/draws/${draw._id}/tickets`)
+            .set('Cookie', cookie(userToken));
+        expect(forbidden.status).toBe(403);
+
+        const res = await request(app)
+            .delete(`/api/draws/${draw._id}/tickets`)
+            .set('Cookie', cookie(adminToken));
+        expect(res.status).toBe(200);
+        expect(res.body.deleted).toBe(3);
+        expect(await DrawTicketModel.countDocuments({ drawId: draw._id })).toBe(0);
+
+        const after = await TicketDrawModel.findById(draw._id);
+        expect(after?.drawnTicketId).toBeNull();
+        expect(after?.drawnTicketCode).toBeNull();
+        expect(after?.drawnAt).toBeNull();
+        expect(after?.drawnScope).toBeNull();
+        expect(after?.drawnClaimedAt).toBeNull();
+        expect(await DrawHistoryModel.countDocuments({ drawId: draw._id })).toBe(1);
+
+        /* Idempotente: cancellare di nuovo non è un errore. */
+        const again = await request(app)
+            .delete(`/api/draws/${draw._id}/tickets`)
+            .set('Cookie', cookie(adminToken));
+        expect(again.status).toBe(200);
+        expect(again.body.deleted).toBe(0);
+    });
 });

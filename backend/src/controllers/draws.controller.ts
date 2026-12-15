@@ -483,6 +483,23 @@ export async function updateTicket(req: Request, res: Response) {
     return res.status(200).json({ item: toTicketResponse(ticket) });
 }
 
+/* Se tra i biglietti eliminati c'è quello mostrato come snapshot, lo
+ * snapshot va svuotato: altrimenti slideshow e pagina pubblica
+ * continuerebbero a mostrare un codice che non esiste più. */
+async function clearSnapshotIfDrawnDeleted(
+    draw: InstanceType<typeof TicketDrawModel>,
+    deletedIds: string[]
+) {
+    if (draw.drawnTicketId && deletedIds.includes(String(draw.drawnTicketId))) {
+        draw.drawnTicketId = null;
+        draw.drawnTicketCode = null;
+        draw.drawnAt = null;
+        draw.drawnScope = null;
+        draw.drawnClaimedAt = null;
+        await draw.save();
+    }
+}
+
 export async function deleteTicket(req: Request, res: Response) {
     const draw = await findDrawOrRespond(req.params.drawId, res);
     if (!draw) return;
@@ -496,17 +513,44 @@ export async function deleteTicket(req: Request, res: Response) {
     if (!ticket) {
         return res.status(404).json({ message: 'Biglietto non trovato' });
     }
-    /* Se era il biglietto mostrato nella slideshow, lo snapshot va svuotato:
-     * altrimenti resterebbe visibile un codice che non esiste più. */
-    if (draw.drawnTicketId && String(draw.drawnTicketId) === String(ticket._id)) {
-        draw.drawnTicketId = null;
-        draw.drawnTicketCode = null;
-        draw.drawnAt = null;
-        draw.drawnScope = null;
-        draw.drawnClaimedAt = null;
-        await draw.save();
-    }
+    await clearSnapshotIfDrawnDeleted(draw, [String(ticket._id)]);
     return res.status(204).send();
+}
+
+/* Eliminazione in blocco dei biglietti selezionati in admin. La selezione
+ * è per-id (la pagina ne mostra 50 alla volta): gli id di altre estrazioni
+ * o non validi sono ignorati dal filtro, non sono errori. Lo storico NON
+ * viene toccato: i codici eliminati dalla tiratura restano registrati come
+ * già estratti. */
+export async function bulkDeleteTickets(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    const ids = Array.isArray(req.body.ids) ? req.body.ids : [];
+    const validIds = ids.filter((id: unknown): id is string => typeof id === 'string' && Types.ObjectId.isValid(id));
+    if (validIds.length === 0) {
+        return res.status(400).json({ message: 'Seleziona almeno un biglietto' });
+    }
+    const result = await DrawTicketModel.deleteMany({ drawId: draw._id, _id: { $in: validIds } });
+    await clearSnapshotIfDrawnDeleted(draw, validIds);
+    return res.status(200).json({ deleted: result.deletedCount });
+}
+
+/* Eliminazione di TUTTA la tiratura di un'estrazione, a prescindere da
+ * ricerca e filtri attivi in admin. Lo snapshot viene svuotato (il biglietto
+ * mostrato è tra quelli eliminati) e lo storico resta, come sopra. */
+export async function deleteAllTickets(req: Request, res: Response) {
+    const draw = await findDrawOrRespond(req.params.drawId, res);
+    if (!draw) return;
+
+    const result = await DrawTicketModel.deleteMany({ drawId: draw._id });
+    draw.drawnTicketId = null;
+    draw.drawnTicketCode = null;
+    draw.drawnAt = null;
+    draw.drawnScope = null;
+    draw.drawnClaimedAt = null;
+    await draw.save();
+    return res.status(200).json({ deleted: result.deletedCount });
 }
 
 /* ── Estrazione e azzeramento ───────────────────────────────────────────── */

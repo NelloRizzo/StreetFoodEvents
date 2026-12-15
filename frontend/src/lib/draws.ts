@@ -123,6 +123,20 @@ export function setDrawTicketsInPlay(drawId: string, ids: string[], inPlay: bool
   })
 }
 
+/** Elimina in blocco i biglietti selezionati. Lo storico delle estrazioni
+ * non viene toccato: i codici eliminati restano registrati come estratti. */
+export function deleteDrawTickets(drawId: string, ids: string[]) {
+  return apiRequest<{ deleted: number }>(`/draws/${drawId}/tickets/bulk-delete`, {
+    method: 'POST',
+    bodyJson: { ids },
+  })
+}
+
+/** Elimina tutta la tiratura dell'estrazione, a prescindere dai filtri attivi. */
+export function deleteAllDrawTickets(drawId: string) {
+  return apiRequest<{ deleted: number }>(`/draws/${drawId}/tickets`, { method: 'DELETE' })
+}
+
 export function updateDrawTicket(
   drawId: string,
   ticketId: string,

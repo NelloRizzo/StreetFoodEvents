@@ -65,6 +65,8 @@ const createDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
 const updateDraw = vi.fn<AnyAsync>(async () => ({ item: draw }))
 const deleteDraw = vi.fn<AnyAsync>(async () => null)
 const fetchDrawHistory = vi.fn<AnyAsync>(async () => ({ items: [] }))
+const deleteDrawTickets = vi.fn<AnyAsync>(async () => ({ deleted: 1 }))
+const deleteAllDrawTickets = vi.fn<AnyAsync>(async () => ({ deleted: 2 }))
 
 vi.mock('../../lib/draws', () => ({
   fetchDraws: () => fetchDraws(),
@@ -80,6 +82,8 @@ vi.mock('../../lib/draws', () => ({
   updateDraw: (...args: unknown[]) => updateDraw(...args),
   deleteDraw: (...args: unknown[]) => deleteDraw(...args),
   fetchDrawHistory: (...args: unknown[]) => fetchDrawHistory(...args),
+  deleteDrawTickets: (...args: unknown[]) => deleteDrawTickets(...args),
+  deleteAllDrawTickets: (...args: unknown[]) => deleteAllDrawTickets(...args),
 }))
 
 beforeEach(() => {
@@ -268,5 +272,26 @@ describe('TicketDrawsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Aggiungi biglietti' }))
 
     await waitFor(() => expect(addDrawTickets).toHaveBeenCalledWith('d1', ['X1'], true))
+  })
+
+  it('elimina i biglietti selezionati dopo la conferma', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.click(screen.getByLabelText('Seleziona AB12'))
+    fireEvent.click(screen.getByRole('button', { name: /Elimina selezionati/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina selezionati' }))
+
+    await waitFor(() => expect(deleteDrawTickets).toHaveBeenCalledWith('d1', ['t1']))
+  })
+
+  it('elimina tutti i biglietti dopo la conferma', async () => {
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    fireEvent.click(screen.getByRole('button', { name: /Elimina tutti i biglietti/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina tutti' }))
+
+    await waitFor(() => expect(deleteAllDrawTickets).toHaveBeenCalledWith('d1'))
   })
 })

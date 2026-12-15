@@ -6,8 +6,10 @@ import {
   addDrawTickets,
   claimDrawnTicket,
   createDraw,
+  deleteAllDrawTickets,
   deleteDraw,
   deleteDrawTicket,
+  deleteDrawTickets,
   extractDrawTicket,
   fetchDrawHistory,
   fetchDrawTickets,
@@ -107,6 +109,8 @@ export function TicketDrawsPage() {
   )
   const [resetConfirm, setResetConfirm] = useState(false)
   const [claimConfirm, setClaimConfirm] = useState(false)
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false)
+  const [deleteAllConfirm, setDeleteAllConfirm] = useState(false)
   const [modal, setModal] = useState<ModalState>({ open: false, variant: 'alert', title: '', message: '' })
 
   const selectedDraw = useMemo(
@@ -356,6 +360,34 @@ export function TicketDrawsPage() {
       refreshDrawsSilently()
     } catch (error) {
       showAlert('Errore', error instanceof Error ? error.message : 'Aggiornamento non riuscito.')
+    }
+  }
+
+  const confirmBulkDeleteTickets = async () => {
+    if (!selectedDrawId || selectedIds.size === 0) return
+    setBulkDeleteConfirm(false)
+    try {
+      const res = await deleteDrawTickets(selectedDrawId, [...selectedIds])
+      setSelectedIds(new Set())
+      setUploadInfo(`${res.deleted} biglietti eliminati.`)
+      await loadTickets(selectedDrawId)
+      refreshDrawsSilently()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Eliminazione non riuscita.')
+    }
+  }
+
+  const confirmDeleteAllTickets = async () => {
+    if (!selectedDrawId) return
+    setDeleteAllConfirm(false)
+    try {
+      const res = await deleteAllDrawTickets(selectedDrawId)
+      setSelectedIds(new Set())
+      setUploadInfo(`${res.deleted} biglietti eliminati: la tiratura è vuota.`)
+      await loadTickets(selectedDrawId)
+      refreshDrawsSilently()
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Eliminazione non riuscita.')
     }
   }
 
@@ -727,6 +759,21 @@ export function TicketDrawsPage() {
                   >
                     Deseleziona
                   </button>
+                  <button
+                    className={styles.dangerBtn}
+                    onClick={() => setBulkDeleteConfirm(true)}
+                    disabled={selectedIds.size === 0}
+                  >
+                    🗑 Elimina selezionati ({selectedIds.size})
+                  </button>
+                  <button
+                    className={styles.dangerBtn}
+                    onClick={() => setDeleteAllConfirm(true)}
+                    disabled={counts.total === 0}
+                    title="Elimina tutti i biglietti di questa estrazione, a prescindere da ricerca e filtri"
+                  >
+                    🗑 Elimina tutti i biglietti ({counts.total})
+                  </button>
                 </div>
 
                 <div className={styles.tableWrap}>
@@ -945,6 +992,28 @@ export function TicketDrawsPage() {
         confirmLabel="Elimina"
         onConfirm={confirmDeleteTicket}
         onCancel={() => setDeleteTicketTarget(null)}
+      />
+
+      <ConfirmModal
+        open={bulkDeleteConfirm}
+        variant="confirm"
+        title="Eliminare i biglietti selezionati?"
+        message={`${selectedIds.size} biglietti verranno rimossi. Se tra loro c'è l'ultimo estratto, lo snapshot mostrato in slideshow verrà svuotato. Lo storico delle estrazioni resta. L'azione è irreversibile.`}
+        danger
+        confirmLabel="Elimina selezionati"
+        onConfirm={confirmBulkDeleteTickets}
+        onCancel={() => setBulkDeleteConfirm(false)}
+      />
+
+      <ConfirmModal
+        open={deleteAllConfirm}
+        variant="confirm"
+        title="Eliminare tutti i biglietti?"
+        message={`Tutti i ${counts.total} biglietti di questa estrazione verranno rimossi, a prescindere da ricerca e filtri attivi. Anche lo snapshot in slideshow verrà svuotato. Lo storico delle estrazioni resta. L'azione è irreversibile.`}
+        danger
+        confirmLabel="Elimina tutti"
+        onConfirm={confirmDeleteAllTickets}
+        onCancel={() => setDeleteAllConfirm(false)}
       />
 
       <ConfirmModal

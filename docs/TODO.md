@@ -7,8 +7,6 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 ## Prossime Implementazioni
 - _(nessuna altra implementazione immediata è stata programmata)_
 
-- **Estrazioni — eliminazione massiva dei biglietti selezionati ed eliminazione completa di tutti i biglietti di un'estrazione** (nota supervisore, Dic 2026): oggi nel pannello admin ci sono bulk «metti/togli dal gioco» ed eliminazione singola, ma niente bulk-delete né delete-all. **Decisione: rimandata, priorità bassa** — è distruttiva e oggi si ricorre a eliminazione singola/reimport, quindi non blocca l'uso dal vivo. Quando si fa: endpoint dedicati (bulk per `ids`, delete-all per estrazione intera a prescindere dal filtro attivo), `ConfirmModal` danger con il conteggio, e regole esplicite per il biglietto estratto nella selezione (come oggi: lo snapshot si svuota) e per i bloccati `userLocked`.
-
 ## Debiti tecnici noti
 
 - _(nessun debito tecnico aperto)_

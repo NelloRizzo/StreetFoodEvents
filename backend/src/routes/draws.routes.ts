@@ -1,10 +1,12 @@
 import { Router } from 'express';
 
 import {
+    bulkDeleteTickets,
     bulkSetInPlay,
     claimDrawnTicket,
     createDraw,
     createTickets,
+    deleteAllTickets,
     deleteDraw,
     deleteTicket,
     drawQrCode,
@@ -127,6 +129,23 @@ drawsRouter.patch(
     asyncHandler(authMiddleware),
     asyncHandler(hasRole(['platform-admin'])),
     asyncHandler(updateTicket)
+);
+
+/* Bulk-delete dei selezionati: registrata prima delle rotte su `/:ticketId`
+ * per chiarezza, come `bulk-in-play` (segmento statico, mai un id). */
+drawsRouter.post(
+    '/:drawId/tickets/bulk-delete',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(bulkDeleteTickets)
+);
+
+/* Delete-all dell'intera tiratura dell'estrazione. */
+drawsRouter.delete(
+    '/:drawId/tickets',
+    asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['platform-admin'])),
+    asyncHandler(deleteAllTickets)
 );
 
 drawsRouter.delete(
