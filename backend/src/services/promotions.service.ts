@@ -7,11 +7,26 @@ import {
     PromotionModel,
     PromotionUsageModel,
     type Promotion,
+    type PromotionProductScope,
     type PromotionType
 } from '../models/promotion.model';
 
 export function normalizePromotionCode(code: string): string {
     return code.trim().toUpperCase();
+}
+
+/* Prodotti effettivi di un coupon 'product': la lista nuova vince, il campo
+   singolo storico resta come fallback per i record scritti prima. */
+export function effectivePromotionProductIds(promotion: {
+    eventProductIds?: Types.ObjectId[] | null;
+    eventProductId?: Types.ObjectId | null;
+}): Types.ObjectId[] {
+    if (promotion.eventProductIds?.length) return promotion.eventProductIds;
+    return promotion.eventProductId ? [promotion.eventProductId] : [];
+}
+
+export function promotionProductScope(promotion: { productScope?: PromotionProductScope | null }): PromotionProductScope {
+    return promotion.productScope ?? 'selected';
 }
 
 export class PromotionError extends Error {
@@ -40,7 +55,10 @@ export type PromotionValidationResult = {
     discountValue?: number;
     // product
     eventProductId?: Types.ObjectId | null;
+    eventProductIds?: Types.ObjectId[];
+    productScope?: PromotionProductScope;
     productName?: string;
+    productNames?: string[];
     formula?: { paid: number; total: number } | null;
     formulaMaxFree?: number | null;
     // value
@@ -116,21 +134,29 @@ export async function validatePromotion(
     }
 
     if (promotion.type === 'product') {
-        result.eventProductId = promotion.eventProductId ?? null;
+        const scope = promotionProductScope(promotion);
+        const ids = scope === 'all' ? [] : effectivePromotionProductIds(promotion);
+        result.productScope = scope;
+        result.eventProductIds = ids;
+        result.eventProductId = ids[0] ?? promotion.eventProductId ?? null;
+        result.productNames = [];
 
-        if (promotion.eventProductId) {
-            const ep = await EventProductModel.findById(promotion.eventProductId)
+        if (scope === 'selected' && ids.length > 0) {
+            const eps = await EventProductModel.find({ _id: { $in: ids } })
                 .select('productId eventId')
                 .session(context.session ?? null)
                 .lean();
-            if (!ep || ep.eventId.toString() !== eventId) {
-                throw new PromotionError('Il prodotto del coupon non appartiene a questo evento');
+            const byId = new Map(eps.map((ep) => [ep._id.toString(), ep]));
+            if (eps.length !== ids.length || ids.some((id) => byId.get(id.toString())?.eventId.toString() !== eventId)) {
+                throw new PromotionError('Un prodotto del coupon non appartiene a questo evento');
             }
-            const product = await ProductModel.findById(ep.productId)
+            const products = await ProductModel.find({ _id: { $in: eps.map((ep) => ep.productId) } })
                 .select('name')
                 .session(context.session ?? null)
                 .lean();
-            result.productName = product?.name ?? 'Prodotto';
+            const nameById = new Map(products.map((p) => [p._id.toString(), p.name]));
+            result.productNames = ids.map((id) => nameById.get(byId.get(id.toString())!.productId.toString()) ?? 'Prodotto');
+            if (ids.length === 1) result.productName = result.productNames[0]!;
         }
 
         result.formula = promotion.formula ?? null;
@@ -182,10 +208,11 @@ export type PromotionComputation = {
  * prodotto, riduce direttamente il subtotal delle righe coinvolte.
  *
  * - discount: percentuale sul totale o importo fisso (cappato al totale).
- * - product: pezzi gratuiti; con formula (es. 2x1, 3x2) ogni gruppo pieno
- *   applica la formula e il resto si paga intero; `formulaMaxFree` cappa i
- *   pezzi gratuiti per presentazione. Con `paid: 0` (formula 0×n) ogni gruppo
- *   completo di n pezzi è interamente gratis.
+ * - product: pezzi gratuiti sui prodotti in ambito (uno o più selezionati, o
+ *   tutti); con formula (es. 2x1, 3x2) ogni gruppo pieno **di quella singola
+ *   riga** applica la formula e il resto si paga intero; `formulaMaxFree` cappa
+ *   i pezzi gratuiti totali per presentazione. Con `paid: 0` (formula 0×n)
+ *   ogni gruppo completo di n pezzi è interamente gratis.
  */
 export function computePromotionDiscount(
     promotion: Promotion,
@@ -202,12 +229,19 @@ export function computePromotionDiscount(
         return { discountAmount: round2(Math.min(raw, total)), freeUnits: 0 };
     }
 
-    if (promotion.type === 'product' && promotion.eventProductId) {
-        const targetId = promotion.eventProductId.toString();
-        const matching = lines.filter((line) => line.eventProductId.toString() === targetId);
+    if (promotion.type === 'product') {
+        const scope = promotionProductScope(promotion);
+        const targetIds = new Set(effectivePromotionProductIds(promotion).map((id) => id.toString()));
+        const matching = scope === 'all'
+            ? lines
+            : lines.filter((line) => targetIds.has(line.eventProductId.toString()));
 
         if (matching.length === 0) {
-            throw new PromotionError('Questo coupon richiede l\'acquisto del prodotto dedicato');
+            throw new PromotionError(
+                scope === 'all'
+                    ? 'Questo coupon richiede un articolo'
+                    : 'Questo coupon richiede uno dei prodotti dedicati'
+            );
         }
 
         let totalFree = 0;

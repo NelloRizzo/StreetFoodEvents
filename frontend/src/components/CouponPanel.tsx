@@ -126,6 +126,12 @@ export function CouponPanel({
   const preview = coupon ? computeCouponDiscount(coupon.item, lines) : { discountAmount: 0, freeUnits: 0 }
   const productNotInCart =
     coupon?.item.type === 'product' && preview.discountAmount === 0 && preview.freeUnits === 0
+  const productHintTarget =
+    coupon?.item.productScope === 'all'
+      ? 'qualsiasi prodotto'
+      : (coupon?.item.productNames?.length ?? 0) > 1
+        ? `uno dei prodotti del coupon (${coupon!.item.productNames.join(', ')})`
+        : (coupon?.item.productName ?? 'il prodotto dedicato')
 
   return (
     <div className={styles.panel}>
@@ -154,8 +160,7 @@ export function CouponPanel({
           )}
           {productNotInCart && (
             <p className={styles.productHint}>
-              Aggiungi al carrello &ldquo;{coupon.item.productName ?? 'il prodotto dedicato'}&rdquo; per applicare
-              l&apos;omaggio.
+              Aggiungi al carrello &ldquo;{productHintTarget}&rdquo; per applicare l&apos;omaggio.
             </p>
           )}
         </div>

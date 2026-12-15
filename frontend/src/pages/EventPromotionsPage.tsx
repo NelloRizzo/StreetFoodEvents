@@ -11,6 +11,7 @@ import {
   updatePromotion,
   type CreatePromotionInput,
   type Promotion,
+  type PromotionProductScope,
   type PromotionType,
   type PromotionUsage,
   couponDescription,
@@ -34,7 +35,8 @@ type FormState = {
   standId: string
   discountType: 'percent' | 'fixed'
   discountValue: string
-  eventProductId: string
+  productScope: PromotionProductScope
+  eventProductIds: string[]
   formulaApplied: boolean
   formulaPaid: string
   formulaTotal: string
@@ -52,7 +54,8 @@ const emptyForm = (): FormState => ({
   standId: '',
   discountType: 'percent',
   discountValue: '',
-  eventProductId: '',
+  productScope: 'selected',
+  eventProductIds: [],
   formulaApplied: false,
   formulaPaid: '1',
   formulaTotal: '2',
@@ -71,7 +74,9 @@ function toForm(p: Promotion): FormState {
     standId: p.standId ?? '',
     discountType: p.discountType ?? 'percent',
     discountValue: p.discountValue != null ? String(p.discountValue) : '',
-    eventProductId: p.eventProductId ?? '',
+    productScope: p.productScope ?? 'selected',
+    eventProductIds:
+      p.eventProductIds?.length ? [...p.eventProductIds] : p.eventProductId ? [p.eventProductId] : [],
     formulaApplied: !!p.formula,
     formulaPaid: p.formula ? String(p.formula.paid) : '1',
     formulaTotal: p.formula ? String(p.formula.total) : '2',
@@ -98,7 +103,9 @@ function buildInput(f: FormState): CreatePromotionInput {
     input.discountValue = Number(f.discountValue)
   }
   if (f.type === 'product') {
-    input.eventProductId = f.eventProductId
+    input.productScope = f.productScope
+    input.eventProductIds = f.productScope === 'all' ? [] : [...f.eventProductIds]
+    input.eventProductId = input.eventProductIds[0] ?? null
     input.formula = f.formulaApplied ? { paid: Number(f.formulaPaid), total: Number(f.formulaTotal) } : null
     input.formulaMaxFree = f.formulaMaxFree === '' ? null : Number(f.formulaMaxFree)
   }
@@ -175,8 +182,21 @@ export function EventPromotionsPage() {
   }, [eventId, isAuthenticated, load])
 
   const productName = (promo: Promotion) => {
-    if (!promo.eventProductId) return null
-    return products.find((p) => p.id === promo.eventProductId)?.product?.name ?? null
+    if (promo.productScope === 'all') return null
+    const ids = promo.eventProductIds?.length ? promo.eventProductIds : promo.eventProductId ? [promo.eventProductId] : []
+    if (ids.length !== 1) return null
+    return products.find((p) => p.id === ids[0])?.product?.name ?? null
+  }
+
+  const toggleFormProduct = (productId: string, checked: boolean) => {
+    setForm((f) => ({
+      ...f,
+      eventProductIds: checked
+        ? f.eventProductIds.includes(productId)
+          ? f.eventProductIds
+          : [...f.eventProductIds, productId]
+        : f.eventProductIds.filter((id) => id !== productId),
+    }))
   }
 
   const standName = (promo: Promotion) => {
@@ -438,24 +458,60 @@ export function EventPromotionsPage() {
             {form.type === 'product' && (
               <>
                 <div className={styles.formRow}>
-                  <label htmlFor="promo-ep">Prodotto</label>
-                  <select
-                    id="promo-ep"
-                    className={styles.select}
-                    value={form.eventProductId}
-                    onChange={(e) => {
-                      const ep = products.find((p) => p.id === e.target.value)
-                      setForm((f) => ({ ...f, eventProductId: e.target.value, standId: ep ? ep.standId : f.standId }))
-                    }}
-                  >
-                    <option value="">Seleziona un prodotto</option>
-                    {products.map((ep) => (
-                      <option key={ep.id} value={ep.id}>
-                        {ep.product?.name ?? ep.id} {ep.product ? `(${ep.product.price.toFixed(2)} ${currencyName})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <label>Ambito prodotti</label>
+                  <div className={styles.scopeRow}>
+                    <label>
+                      <input
+                        type="radio"
+                        name="promo-scope"
+                        checked={form.productScope === 'selected'}
+                        onChange={() => setForm((f) => ({ ...f, productScope: 'selected' }))}
+                      />
+                      Uno o più prodotti selezionati
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="promo-scope"
+                        checked={form.productScope === 'all'}
+                        onChange={() => setForm((f) => ({ ...f, productScope: 'all' }))}
+                      />
+                      Tutti i prodotti
+                    </label>
+                  </div>
                 </div>
+                {form.productScope === 'all' ? (
+                  <p className={styles.hint}>
+                    {form.standId
+                      ? 'Vale su tutti i prodotti dello stand selezionato qui sotto.'
+                      : 'Vale su tutti i prodotti dell’evento.'}
+                  </p>
+                ) : (
+                  <div className={styles.formRow}>
+                    <label>Prodotti (selezionati: {form.eventProductIds.length})</label>
+                    {products.length === 0 ? (
+                      <p className={styles.hint}>Nessun prodotto disponibile per questo evento.</p>
+                    ) : (
+                      <div className={styles.productList}>
+                        {products.map((ep) => (
+                          <label key={ep.id} className={styles.productCheck}>
+                            <input
+                              type="checkbox"
+                              checked={form.eventProductIds.includes(ep.id)}
+                              disabled={!!form.standId && ep.standId !== form.standId}
+                              onChange={(e) => toggleFormProduct(ep.id, e.target.checked)}
+                            />
+                            <span>
+                              {ep.product?.name ?? ep.id}
+                              {ep.product ? ` (${ep.product.price.toFixed(2)} ${currencyName})` : ''}
+                              {` — ${stands.find((s) => s.id === ep.standId)?.name ?? 'Stand'}`}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className={styles.checkboxRow}>
                   <input
                     id="promo-formula"
@@ -533,7 +589,16 @@ export function EventPromotionsPage() {
                 id="promo-stand"
                 className={styles.select}
                 value={form.standId}
-                onChange={(e) => setForm((f) => ({ ...f, standId: e.target.value }))}
+                onChange={(e) => {
+                  const standId = e.target.value
+                  setForm((f) => ({
+                    ...f,
+                    standId,
+                    eventProductIds: standId
+                      ? f.eventProductIds.filter((id) => products.find((p) => p.id === id)?.standId === standId)
+                      : f.eventProductIds,
+                  }))
+                }}
               >
                 <option value="">Tutti gli stand</option>
                 {stands.map((s) => (

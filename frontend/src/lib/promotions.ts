@@ -2,6 +2,8 @@ import { apiRequest } from './api'
 
 export type PromotionType = 'discount' | 'product' | 'value'
 
+export type PromotionProductScope = 'selected' | 'all'
+
 export type PromotionFormula = { paid: number; total: number }
 
 export type Promotion = {
@@ -15,6 +17,8 @@ export type Promotion = {
   discountType: 'percent' | 'fixed' | null
   discountValue: number | null
   eventProductId: string | null
+  eventProductIds: string[]
+  productScope: PromotionProductScope
   formula: PromotionFormula | null
   formulaMaxFree: number | null
   valueAmount: number | null
@@ -56,7 +60,10 @@ export type PromotionValidation = {
     discountType: 'percent' | 'fixed' | null
     discountValue: number | null
     eventProductId: string | null
+    eventProductIds: string[]
+    productScope: PromotionProductScope
     productName: string | null
+    productNames: string[]
     formula: PromotionFormula | null
     formulaMaxFree: number | null
     valueAmount: number | null
@@ -74,6 +81,8 @@ export type CreatePromotionInput = {
   discountType?: 'percent' | 'fixed' | null
   discountValue?: number | null
   eventProductId?: string | null
+  eventProductIds?: string[]
+  productScope?: PromotionProductScope
   formula?: PromotionFormula | null
   formulaMaxFree?: number | null
   valueAmount?: number | null
@@ -142,18 +151,31 @@ export function redeemValuePromotion(
   })
 }
 
+/* Id effettivi dei prodotti in ambito: la lista nuova vince, il campo
+   singolo storico resta come fallback per risposte legacy. */
+export function promotionProductIds(
+  c: Pick<Promotion, 'eventProductIds' | 'eventProductId'>,
+): string[] {
+  if (c.eventProductIds?.length) return c.eventProductIds
+  return c.eventProductId ? [c.eventProductId] : []
+}
+
 export function formulaLabel(formula: PromotionFormula | null | undefined): string {
   if (!formula) return 'regalo semplice'
   return `${formula.total}x${formula.paid}`
 }
 
-export function couponDescription(c: Pick<Promotion, 'type' | 'discountType' | 'discountValue' | 'eventProductId' | 'formula' | 'formulaMaxFree' | 'valueAmount'>, productName?: string | null): string {
+export function couponDescription(c: Pick<Promotion, 'type' | 'discountType' | 'discountValue' | 'eventProductId' | 'eventProductIds' | 'productScope' | 'formula' | 'formulaMaxFree' | 'valueAmount'>, productName?: string | null): string {
   switch (c.type) {
     case 'discount':
       if (c.discountType === 'fixed') return `Sconto importo fisso ${(c.discountValue ?? 0).toFixed(2)}`
       return `Sconto ${c.discountValue ?? 0}%`
-    case 'product':
+    case 'product': {
+      if (c.productScope === 'all') return `Tutti i prodotti gratis (${formulaLabel(c.formula)})`
+      const ids = promotionProductIds(c)
+      if (ids.length > 1) return `${ids.length} prodotti gratis (${formulaLabel(c.formula)})`
       return productName ? `${productName} gratis (${formulaLabel(c.formula)})` : `Prodotto gratis (${formulaLabel(c.formula)})`
+    }
     case 'value':
       return `Buono valore ${(c.valueAmount ?? 0).toFixed(2)}`
     default:
@@ -176,7 +198,7 @@ const round2: Round2 = (n) => Math.round(n * 100) / 100
  * Restituisce quanto verrà scalato dal totale e i pezzi gratis.
  */
 export function computeCouponDiscount(
-  coupon: Pick<Promotion, 'type' | 'discountType' | 'discountValue' | 'eventProductId' | 'formula' | 'formulaMaxFree'>,
+  coupon: Pick<Promotion, 'type' | 'discountType' | 'discountValue' | 'eventProductId' | 'eventProductIds' | 'productScope' | 'formula' | 'formulaMaxFree'>,
   lines: CouponLine[],
 ): { discountAmount: number; freeUnits: number } {
   if (coupon.type === 'discount') {
@@ -188,8 +210,10 @@ export function computeCouponDiscount(
     return { discountAmount: round2(Math.min(raw, total)), freeUnits: 0 }
   }
 
-  if (coupon.type === 'product' && coupon.eventProductId) {
-    const matching = lines.filter((line) => line.eventProductId === coupon.eventProductId)
+  if (coupon.type === 'product') {
+    const targetIds = new Set(promotionProductIds(coupon))
+    const matching =
+      coupon.productScope === 'all' ? lines : lines.filter((line) => targetIds.has(line.eventProductId))
     if (matching.length === 0) {
       return { discountAmount: 0, freeUnits: 0 }
     }

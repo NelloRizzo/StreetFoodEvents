@@ -16,9 +16,11 @@ import {
 import { createEventUserTransaction } from '../services/event-user-transactions.service';
 import {
     consumePromotion,
+    effectivePromotionProductIds,
     findActivePromotionByCode,
     normalizePromotionCode,
     PromotionError,
+    promotionProductScope,
     promotionTypeLabel,
     validatePromotion as validatePromotionRules
 } from '../services/promotions.service';
@@ -41,6 +43,8 @@ function toPromotionResponse(p: {
     discountType?: string | null;
     discountValue?: number | null;
     eventProductId?: Types.ObjectId | null;
+    eventProductIds?: Types.ObjectId[] | null;
+    productScope?: 'selected' | 'all' | null;
     formula?: { paid: number; total: number } | null;
     formulaMaxFree?: number | null;
     valueAmount?: number | null;
@@ -65,7 +69,9 @@ function toPromotionResponse(p: {
         typeLabel: promotionTypeLabel(p.type),
         discountType: p.discountType ?? null,
         discountValue: p.discountValue ?? null,
-        eventProductId: p.eventProductId?.toString() ?? null,
+        eventProductId: effectivePromotionProductIds(p)[0]?.toString() ?? null,
+        eventProductIds: effectivePromotionProductIds(p).map((id) => id.toString()),
+        productScope: promotionProductScope(p),
         formula: p.formula ?? null,
         formulaMaxFree: p.formulaMaxFree ?? null,
         valueAmount: p.valueAmount ?? null,
@@ -180,6 +186,8 @@ export async function getPromotion(req: Request, res: Response) {
 
 async function buildPromotionData(req: Request, eventId: Types.ObjectId) {
     const { code, title, type, standId, discountType, discountValue, eventProductId } = req.body;
+    const productScopeRaw = req.body.productScope;
+    const eventProductIdsRaw = req.body.eventProductIds;
     const formula = req.body.formula ?? null;
     const formulaMaxFree =
         req.body.formulaMaxFree != null && req.body.formulaMaxFree !== '' ? Number(req.body.formulaMaxFree) : null;
@@ -231,23 +239,51 @@ async function buildPromotionData(req: Request, eventId: Types.ObjectId) {
         data.discountType = dt;
         data.discountValue = dt === 'percent' ? Math.min(dv, 100) : dv;
         data.eventProductId = null;
+        data.eventProductIds = [];
+        data.productScope = 'selected';
         data.formula = null;
         data.formulaMaxFree = null;
         data.valueAmount = null;
     }
 
     if (type === 'product') {
-        if (!isValidObjectId(eventProductId)) {
-            throw new PromotionError('È richiesto un prodotto del menu');
+        const scope = productScopeRaw === undefined ? 'selected' : productScopeRaw;
+        if (scope !== 'selected' && scope !== 'all') {
+            throw new PromotionError('Ambito prodotti non valido (selected o all)');
         }
-        const ep = await EventProductModel.findById(eventProductId).select('eventId standId');
-        if (!ep || ep.eventId.toString() !== eventId.toString()) {
-            throw new PromotionError('Il prodotto non appartiene a questo evento');
+
+        if (scope === 'all') {
+            data.productScope = 'all';
+            data.eventProductIds = [];
+            data.eventProductId = null;
+        } else {
+            let rawIds: unknown[];
+            if (eventProductIdsRaw !== undefined) {
+                if (!Array.isArray(eventProductIdsRaw)) {
+                    throw new PromotionError('eventProductIds deve essere una lista di prodotti');
+                }
+                rawIds = eventProductIdsRaw;
+            } else {
+                rawIds = [eventProductId];
+            }
+            const uniqueIds = [...new Set(rawIds.filter((id) => typeof id === 'string'))] as string[];
+            if (uniqueIds.length === 0 || rawIds.some((id) => !isValidObjectId(id as string))) {
+                throw new PromotionError('Seleziona almeno un prodotto del menu');
+            }
+            const eps = await EventProductModel.find({ _id: { $in: uniqueIds } }).select('eventId standId');
+            if (
+                eps.length !== uniqueIds.length ||
+                eps.some((ep) => ep.eventId.toString() !== eventId.toString())
+            ) {
+                throw new PromotionError('Un prodotto non appartiene a questo evento');
+            }
+            if (data.standId && eps.some((ep) => ep.standId.toString() !== (data.standId as Types.ObjectId).toString())) {
+                throw new PromotionError('Un prodotto non appartiene allo stand selezionato');
+            }
+            data.productScope = 'selected';
+            data.eventProductIds = uniqueIds.map((id) => new Types.ObjectId(id));
+            data.eventProductId = new Types.ObjectId(uniqueIds[0]!);
         }
-        if (data.standId && ep.standId.toString() !== data.standId.toString()) {
-            throw new PromotionError('Il prodotto non appartiene allo stand selezionato');
-        }
-        data.eventProductId = new Types.ObjectId(eventProductId);
         data.formula = null;
         data.discountType = null;
         data.discountValue = null;
@@ -279,6 +315,8 @@ async function buildPromotionData(req: Request, eventId: Types.ObjectId) {
         }
         data.valueAmount = round2(va);
         data.eventProductId = null;
+        data.eventProductIds = [];
+        data.productScope = 'selected';
         data.formula = null;
         data.formulaMaxFree = null;
         data.discountType = null;
@@ -463,7 +501,10 @@ export async function validatePromotion(req: Request, res: Response) {
                 discountType: valid.discountType ?? null,
                 discountValue: valid.discountValue ?? null,
                 eventProductId: valid.eventProductId?.toString() ?? null,
+                eventProductIds: (valid.eventProductIds ?? []).map((id) => id.toString()),
+                productScope: valid.productScope ?? 'selected',
                 productName: valid.productName ?? null,
+                productNames: valid.productNames ?? [],
                 formula: valid.formula ?? null,
                 formulaMaxFree: valid.formulaMaxFree ?? null,
                 valueAmount: valid.valueAmount ?? null,

@@ -503,6 +503,122 @@ describe('Integration — Promotions', () => {
         expect(res.body.item.items[0].subtotal).toBe(20);
     });
 
+    it('applies a product coupon to multiple selected products, formula per line', async () => {
+        const env = await setupPromotionEnvironment();
+
+        const drink = await ProductModel.create({ name: 'Bibita', ingredients: [], price: 20 });
+        const drinkEp = await EventProductModel.create({
+            eventId: env.event._id,
+            standId: env.stand1._id,
+            productId: drink._id,
+            stationIds: [env.station._id],
+            priceOverride: null,
+            available: true
+        });
+
+        const created = await request(app)
+            .post(`/api/events/${env.event._id}/promotions`)
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send({
+                code: 'MULTI',
+                type: 'product',
+                productScope: 'selected',
+                eventProductIds: [env.eventProduct._id.toString(), drinkEp._id.toString()],
+                formula: { paid: 1, total: 2 }
+            });
+        expect(created.status).toBe(201);
+        expect(created.body.item.productScope).toBe('selected');
+        expect(created.body.item.eventProductIds).toEqual([env.eventProduct._id.toString(), drinkEp._id.toString()]);
+
+        // 2 panini (10) + 2 bibite (20): un gratis per riga, non in aggregato.
+        const res = await request(app)
+            .post('/api/orders')
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send(orderBody(env, {
+                promotionCode: 'MULTI',
+                items: [
+                    { eventProductId: env.eventProduct._id.toString(), stationId: env.station._id.toString(), quantity: 2 },
+                    { eventProductId: drinkEp._id.toString(), stationId: env.station._id.toString(), quantity: 2 }
+                ]
+            }));
+
+        expect(res.status).toBe(201);
+        expect(res.body.item.freeUnits).toBe(2);
+        expect(res.body.item.discountAmount).toBe(30);
+        expect(res.body.item.total).toBe(30);
+    });
+
+    it('applies a product coupon to all products of the coupon stand', async () => {
+        const env = await setupPromotionEnvironment();
+
+        const drink = await ProductModel.create({ name: 'Bibita', ingredients: [], price: 20 });
+        const drinkEp = await EventProductModel.create({
+            eventId: env.event._id,
+            standId: env.stand1._id,
+            productId: drink._id,
+            stationIds: [env.station._id],
+            priceOverride: null,
+            available: true
+        });
+
+        const created = await request(app)
+            .post(`/api/events/${env.event._id}/promotions`)
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send({
+                code: 'ALLSTAND',
+                type: 'product',
+                productScope: 'all',
+                standId: env.stand1._id.toString()
+            });
+        expect(created.status).toBe(201);
+        expect(created.body.item.productScope).toBe('all');
+        expect(created.body.item.eventProductIds).toEqual([]);
+
+        const res = await request(app)
+            .post('/api/orders')
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send(orderBody(env, {
+                promotionCode: 'ALLSTAND',
+                items: [
+                    { eventProductId: env.eventProduct._id.toString(), stationId: env.station._id.toString(), quantity: 2 },
+                    { eventProductId: drinkEp._id.toString(), stationId: env.station._id.toString(), quantity: 1 }
+                ]
+            }));
+
+        expect(res.status).toBe(201);
+        expect(res.body.item.freeUnits).toBe(3);
+        expect(res.body.item.discountAmount).toBe(40);
+        expect(res.body.item.total).toBe(0);
+    });
+
+    it('rejects invalid product scope selections', async () => {
+        const env = await setupPromotionEnvironment();
+
+        const empty = await request(app)
+            .post(`/api/events/${env.event._id}/promotions`)
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send({ code: 'EMPTYSEL', type: 'product', productScope: 'selected', eventProductIds: [] });
+        expect(empty.status).toBe(400);
+
+        const unknown = await request(app)
+            .post(`/api/events/${env.event._id}/promotions`)
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send({
+                code: 'UNKNOWNP',
+                type: 'product',
+                productScope: 'selected',
+                eventProductIds: ['507f1f77bcf86cd799439011']
+            });
+        expect(unknown.status).toBe(400);
+        expect(unknown.body.message).toContain('non appartiene a questo evento');
+
+        const badScope = await request(app)
+            .post(`/api/events/${env.event._id}/promotions`)
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send({ code: 'BADSCOPE', type: 'product', productScope: 'everything' });
+        expect(badScope.status).toBe(400);
+    });
+
     it('caps free units with formulaMaxFree', async () => {
         const env = await setupPromotionEnvironment();
 
@@ -552,7 +668,7 @@ describe('Integration — Promotions', () => {
             .send(orderBody(env, { promotionCode: 'FRITTO' }));
 
         expect(res.status).toBe(400);
-        expect(res.body.message).toContain('prodotto dedicato');
+        expect(res.body.message).toContain('prodotti dedicati');
     });
 
     it('rejects value coupon on orders', async () => {

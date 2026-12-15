@@ -2,6 +2,10 @@ import { Schema, Types, model, type InferSchemaType } from 'mongoose';
 
 export const promotionTypeValues = ['discount', 'product', 'value'] as const;
 export const promotionDiscountTypeValues = ['percent', 'fixed'] as const;
+/* Ambito prodotti dei coupon 'product': 'selected' = uno o più prodotti
+   (eventProductIds), 'all' = tutti i prodotti (dello stand del coupon se
+   impostato, altrimenti dell'evento). */
+export const promotionProductScopeValues = ['selected', 'all'] as const;
 
 const formulaSchema = new Schema(
     {
@@ -70,6 +74,15 @@ const promotionSchema = new Schema(
             ref: 'EventProduct',
             default: null,
             index: true
+        },
+        eventProductIds: {
+            type: [{ type: Schema.Types.ObjectId, ref: 'EventProduct' }],
+            default: []
+        },
+        productScope: {
+            type: String,
+            enum: promotionProductScopeValues,
+            default: 'selected'
         },
         formula: {
             type: formulaSchema,
@@ -192,6 +205,7 @@ promotionUsageSchema.index({ eventId: 1, promotionId: 1, createdAt: -1 });
 
 export type Promotion = InferSchemaType<typeof promotionSchema> & { _id: Types.ObjectId };
 export type PromotionType = (typeof promotionTypeValues)[number];
+export type PromotionProductScope = (typeof promotionProductScopeValues)[number];
 export type PromotionDiscountType = (typeof promotionDiscountTypeValues)[number];
 
 export type PromotionUsage = InferSchemaType<typeof promotionUsageSchema> & { _id: Types.ObjectId };
