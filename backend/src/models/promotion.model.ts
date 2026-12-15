@@ -5,21 +5,18 @@ export const promotionDiscountTypeValues = ['percent', 'fixed'] as const;
 
 const formulaSchema = new Schema(
     {
+        /* paid puo' essere 0: la formula 0×n (non paghi nulla, ricevi n pezzi
+           gratis). Il vincolo incrociato total > paid lo verifica il
+           controller in scrittura; qui restano solo i minimi per campo. */
         paid: {
             type: Number,
             required: true,
-            min: 1
+            min: 0
         },
         total: {
             type: Number,
             required: true,
-            min: 2,
-            validate: {
-                validator(value: number) {
-                    return value > 1;
-                },
-                message: 'Formula total must be greater than 1'
-            }
+            min: 1
         }
     },
     { _id: false }

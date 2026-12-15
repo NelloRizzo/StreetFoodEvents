@@ -256,8 +256,8 @@ async function buildPromotionData(req: Request, eventId: Types.ObjectId) {
         if (formula) {
             const paid = Number(formula.paid);
             const total = Number(formula.total);
-            if (!Number.isFinite(paid) || !Number.isFinite(total) || paid < 1 || total <= paid) {
-                throw new PromotionError('Formula non valida (es. 2x1, 3x2)');
+            if (!Number.isFinite(paid) || !Number.isFinite(total) || paid < 0 || total <= paid) {
+                throw new PromotionError('Formula non valida (es. 2x1, 3x2, 3x0: paghi 0, ricevi 3 gratis)');
             }
             data.formula = { paid, total };
         }

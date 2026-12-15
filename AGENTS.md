@@ -438,7 +438,7 @@ Trasversali, non legate a un evento (come `Advertisement`). Due collezioni: `Tic
 | POST | `/api/events/:eventId/promotions/validate` | auth | Valida un codice: `{ valid, item }` o `{ valid:false, message }` |
 | POST | `/api/events/:eventId/promotions/redeem-value` | auth (cassa) | Riscatta buono valore accreditando crediti al cliente (body `{ code, eventUserId }`) |
 
-Tipi coupon: `discount` (sconto `%` o `fixed` in crediti), `product` (prodotto in omaggio / formula `formula {paid,total}` con `formulaMaxFree`), `value` (buono valore al riscatto). **Gli sconti percentuali NON si applicano ai pagamenti in crediti** (blocco server+client). Nella cassa: componente `CouponPanel` (input + scan QR) su `CashierOrderPage`/`EventCashierPage`; gestione in `/admin/events/:eventId/promotions`. Report: `coupons` per promozione + `discountAmount` nei totali. Gotcha: router nidificato usa `Router({ mergeParams: true })`; filtri campo-vs-campo numerici con `$expr`.
+Tipi coupon: `discount` (sconto `%` o `fixed` in crediti), `product` (prodotto in omaggio / formula `formula {paid,total}` con `formulaMaxFree`; `paid` può essere **0** — formula 0×n: ogni gruppo completo di n pezzi è interamente gratis, il resto si paga), `value` (buono valore al riscatto). **Gli sconti percentuali NON si applicano ai pagamenti in crediti** (blocco server+client). Nella cassa: componente `CouponPanel` (input + scan QR) su `CashierOrderPage`/`EventCashierPage`; gestione in `/admin/events/:eventId/promotions`. Report: `coupons` per promozione + `discountAmount` nei totali. Gotcha: router nidificato usa `Router({ mergeParams: true })`; filtri campo-vs-campo numerici con `$expr`.
 
 ## Frontend (`frontend/`)
 

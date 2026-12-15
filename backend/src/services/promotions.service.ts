@@ -184,7 +184,8 @@ export type PromotionComputation = {
  * - discount: percentuale sul totale o importo fisso (cappato al totale).
  * - product: pezzi gratuiti; con formula (es. 2x1, 3x2) ogni gruppo pieno
  *   applica la formula e il resto si paga intero; `formulaMaxFree` cappa i
- *   pezzi gratuiti per presentazione.
+ *   pezzi gratuiti per presentazione. Con `paid: 0` (formula 0×n) ogni gruppo
+ *   completo di n pezzi è interamente gratis.
  */
 export function computePromotionDiscount(
     promotion: Promotion,

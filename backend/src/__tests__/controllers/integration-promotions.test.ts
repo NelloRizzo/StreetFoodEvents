@@ -476,6 +476,33 @@ describe('Integration — Promotions', () => {
         expect(res.body.item.total).toBe(20);
     });
 
+    it('applies 0xn formula: a complete group of n items is entirely free', async () => {
+        const env = await setupPromotionEnvironment();
+
+        const created = await request(app)
+            .post(`/api/events/${env.event._id}/promotions`)
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send({ code: '0X3', type: 'product', eventProductId: env.eventProduct._id.toString(), formula: { paid: 0, total: 3 } });
+        expect(created.status).toBe(201);
+        expect(created.body.item.formula.paid).toBe(0);
+        expect(created.body.item.formula.total).toBe(3);
+
+        // 5 pezzi da 10: un gruppo completo da 3 è gratis, il resto si paga.
+        const res = await request(app)
+            .post('/api/orders')
+            .set('Cookie', `sid=${env.sessionToken}`)
+            .send(orderBody(env, {
+                promotionCode: '0X3',
+                items: [{ eventProductId: env.eventProduct._id.toString(), stationId: env.station._id.toString(), quantity: 5 }]
+            }));
+
+        expect(res.status).toBe(201);
+        expect(res.body.item.freeUnits).toBe(3);
+        expect(res.body.item.discountAmount).toBe(30);
+        expect(res.body.item.total).toBe(20);
+        expect(res.body.item.items[0].subtotal).toBe(20);
+    });
+
     it('caps free units with formulaMaxFree', async () => {
         const env = await setupPromotionEnvironment();
 

@@ -463,7 +463,7 @@ export function EventPromotionsPage() {
                     checked={form.formulaApplied}
                     onChange={(e) => setForm((f) => ({ ...f, formulaApplied: e.target.checked }))}
                   />
-                  <label htmlFor="promo-formula">Formula combinata (es. 2x1, 3x2)</label>
+                  <label htmlFor="promo-formula">Formula combinata (es. 2x1, 3x2, 3x0 = paghi 0, ricevi 3 gratis)</label>
                 </div>
                 {form.formulaApplied && (
                   <>
@@ -474,7 +474,7 @@ export function EventPromotionsPage() {
                           id="promo-paid"
                           className={styles.input}
                           type="number"
-                          min={1}
+                          min={0}
                           value={form.formulaPaid}
                           onChange={(e) => setForm((f) => ({ ...f, formulaPaid: e.target.value }))}
                         />
@@ -485,13 +485,17 @@ export function EventPromotionsPage() {
                           id="promo-total"
                           className={styles.input}
                           type="number"
-                          min={2}
+                          min={1}
                           value={form.formulaTotal}
                           onChange={(e) => setForm((f) => ({ ...f, formulaTotal: e.target.value }))}
                         />
                       </div>
                     </div>
-                    <p className={styles.hint}>Formula {form.formulaTotal}x{form.formulaPaid}: paghi {form.formulaPaid}, ricevi {form.formulaTotal}.</p>
+                    <p className={styles.hint}>
+                      {Number(form.formulaPaid) === 0
+                        ? `Formula ${form.formulaTotal}x0: non paghi nulla, ricevi ${form.formulaTotal} gratis a gruppo completo.`
+                        : `Formula ${form.formulaTotal}x${form.formulaPaid}: paghi ${form.formulaPaid}, ricevi ${form.formulaTotal}.`}
+                    </p>
                     <div className={styles.formRow}>
                       <label htmlFor="promo-maxfree">Max pezzi gratis per presentazione (facoltativo)</label>
                       <input
