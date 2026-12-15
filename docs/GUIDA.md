@@ -5,15 +5,15 @@ Questo documento descrive il punto di vista dell'utente; per le API e i dettagli
 
 | Documento | Versione | Ultimo aggiornamento |
 |---|---|---|
-| GUIDA — Street Food Events | **1.1** | 1 ottobre 2026 |
+| GUIDA — Street Food Events | **1.2** | 15 dicembre 2026 |
 
-La 1.1 introduce i **badge** del visitatore e il **fuso orario dell'evento**. La storia delle modifiche è in `docs/CHANGELOG.md`: questo documento si aggiorna solo quando cambia il *perché* di un flusso, non a ogni novità.
+La 1.2 allinea la guida alle funzionalità implementate dopo la 1.1: **blog** e **coupon/promozioni** in cassa, **contest fotografici** e «mi piace» in galleria, la sezione **Statistiche** (analisi vendite, stima visitatori, confronto tra edizioni), il **banco cambio** maturo (casse multiple con richieste alla master, collegamento cliente via QR, correzione del saldo senza denaro), l'**app locale offline** con sincronizzazione, il blocco delle operazioni **prima dell'inizio** dell'evento, e le estrazioni complete (premio ritirato, storico, eliminazione biglietti). La storia delle modifiche è in `docs/CHANGELOG.md`: questo documento si aggiorna solo quando cambia il *perché* di un flusso, non a ogni novità.
 
 ---
 
 ## 1. La filosofia
 
-L'app nasce da un problema concreto: **un evento di street food è una macchina che si accende per tre giorni e si spegne.** Non c'è tempo per configurare nulla, non c'è un ufficio, e ognuno fa un pezzo diverso. Tutto il resto discende da nove convinzioni.
+L'app nasce da un problema concreto: **un evento di street food è una macchina che si accende per tre giorni e si spegne.** Non c'è tempo per configurare nulla, non c'è un ufficio, e ognuno fa un pezzo diverso. Tutto il resto discende da undici convinzioni.
 
 ### 1.1 L'evento è usa e getta, non un evergreen
 Un evento è un **contenitore temporaneo**. Tutta la configurazione (moneta, tema, fasce di commissione, tagli, categorie, sponsor) si duplica con un click in "Duplica evento" per l'edizione dell'anno dopo. I dati operativi — wallet, ordini, transazioni, foto, contest — **non** vengono copiati: sono la storia di quell'evento, non la sua configurazione. Neppure le scadenze si copiano, perché un nuovo evento riparte da zero su quelle.
@@ -22,7 +22,7 @@ Un evento è un **contenitore temporaneo**. Tutta la configurazione (moneta, tem
 L'obiettivo è che tra la piazza e la bocca passino **meno di trenta secondi**: si scansiona un QR, si legge il menu, si ordina dal telefono. Per questo esiste una PWA installabile (con app-shell offline) e non un'app dagli store, e per questo il menu è pubblico e navigabile senza account. **Per ordinare serve però l'accesso**: la registrazione serve a rintracciare l'ordine, non a consultare il menu.
 
 ### 1.3 Il credito è una moneta locale, non un pagamento
-L'ospite non paga con il POS e non riceve scontrino: **cambia in token al banco cambio** e spende i token. Questo semplifica l'esperienza del visitatore, ti fa risparmiare i costi di commissione per transazione e — soprattutto — rende l'organizzatore **indipendente dal proprio POS**. Il credito esiste solo per quell'evento e non vale nulla fuori.
+Il modello storico è che l'ospite **cambia in token al banco cambio** e con quelli paga lo stand: niente commissioni per transazione e organizzatore **indipendente dal proprio POS**. Chi non ha crediti paga comunque alla cassa dello stand — la parte reale in contanti o col POS, il resto in token se ne ha già. Il credito esiste solo per quell'evento e non vale nulla fuori.
 
 ### 1.4 Si delega per ruolo, non condividendo un account
 In un evento working, il gestore del cambio non è il gestore delle foto, non è il cassiere e non è il gestore stand. L'app ha **13 ruoli** su tre ambiti (piattaforma, evento, stand) perché ognuno riceve solo la sua fetta di comandi. Nessuno deve mai "loggarsi con l'account di un altro" per aiutare: è così che i problemi diventano impossibili da attribuire.
@@ -42,6 +42,12 @@ Chi possiede uno stand ha i **propri ordini, il proprio menu, il proprio resocon
 ### 1.9 Si premia la presenza, non la spesa
 I badge riconoscono quello che un visitatore **fa** — ordina per la prima volta, si muove fra più stand, resta la sera, scatta foto, segue l'evento — e mai **quanto spende**. Il premio è la soddisfazione di essere riconosciuto, non un premio materiale: per questo sono cinque, banali da ottenere, e visibili solo a chi li ha. Un badge che premiasse chi ha speso di più sarebbe il messaggio sbagliato in un evento dove si consumano token, e su un evento di tre giorni l'ultima cosa che l'organizzatore vuole è incentivare a spendere.
 
+### 1.10 La postazione lavora anche senza rete
+In piazza la connessione cade e il turno non può fermarsi. Per questo esiste l'**app locale offline**: la postazione vende e gestisce la coda da sola e sincronizza col cloud quando la rete torna. La sincronizzazione ha una regola sola e dichiarata: un ordine **registrato dopo la chiusura dell'evento viene rifiutato e segnalato**, non accettato in silenzio né perso — fuori periodo i numeri non sono più riconciliabili coi report, e nessuno deve scoprire la discrepanza a consuntivo.
+
+### 1.11 Le stime alternative non si sommano mai
+I visitatori di un evento non si contano: si stimano. L'app ne offre **tre basi indipendenti** — prodotti venduti, token netti, crediti liquidati — e non le somma mai: sono tre risposte alla stessa domanda, non tre pezzi dello stesso totale. Se una base non ha dati (per esempio nessuna liquidazione è mai stata fatta) la stima mostra «—», perché **zero è un dato assente, non una misura**. Anche la sovrapposizione fra categorie si corregge sui carrelli reali, così chi ha comprato due cose non diventa due visitatori.
+
 ---
 
 ## 2. I ruoli in sintesi
@@ -50,14 +56,14 @@ I ruoli hanno un **ambito** (*scope*): *platform*, *event*, *stand*.
 
 | Ruolo | Ambito | Serve a |
 |---|---|---|
-| `platform-admin` | platform | Gestisce la piattaforma: eventi, stand, utenti, ruoli, pubblicità, social, configurazione globale |
-| `blog-admin` | platform | Gestisce il blog e moderi i commenti |
+| `platform-admin` | platform | Gestisce la piattaforma: eventi, stand, utenti, ruoli, pubblicità, social, estrazioni, configurazione globale |
+| `blog-admin` | platform | Gestisce il blog e modera i commenti |
 | `writer` | platform | Scrive articoli del blog (non può cancellare né gestire categorie) |
 | `event-admin` | event | Gestisce **un evento**: dati, stand, prodotti, adesioni, riassegnazioni, ordine del menu |
 | `exchange-admin` | event | Gestisce il **banco cambio**: casse, crediti, rimborsi, liquidazioni stand |
 | `event-cashier` | event | Cassa **unica per l'evento** (ordini di qualunque stand) |
 | `contest-admin` | event | Gestisce contest e punti di interesse |
-| `photo-admin` | event | Carica e cancella foto/video, gestisce le cornici |
+| `photo-admin` | event | Carica e cancella foto/video, gestisce le cornici e la pubblicazione social |
 | `photo-print` | event | Vede le foto per poterle stampare |
 | `stand-admin` | stand | Gestisce **un singolo stand**: configurazione, menu, ordini, pagamenti |
 | `cashier` | stand | Cassa di **un singolo stand** |
@@ -84,18 +90,25 @@ Il visitatore è l'ospite dell'evento. Non ha ruoli e non vede l'area admin.
 | Vedere gli eventi pubblici e la loro pagina | no |
 | Sfogliare il menu di uno stand | no |
 | **Ordinare** | **sì** |
-| Seguire il proprio ordine | sì (QR / link) |
+| Seguire il proprio ordine | no: basta il QR / link di tracking |
 | Scattare foto al photobooth | no |
-| Valutare un evento o uno stand | sì, oppure come ospite con nome + email |
+| Valutare un evento o uno stand | sì, oppure come ospite con il solo nome (email facoltativa) |
 | Partecipare ai contest scansionando i POI | no |
+| Votare il contest fotografico e mettere «mi piace» alle foto in galleria | no (un voto / un like per dispositivo) |
+| Registrare il proprio biglietto della lotteria (`/lotteria`) | no |
+| Leggere le notizie del blog | no; commentarle: **sì** |
 | Aggiungere eventi ai preferiti | sì |
 | Vedere i propri badge e il progresso di quelli ancora bloccati | sì |
 
-**Il momento critico è l'ordine.** Il menu è una vetrina aperta a tutti; l'ordine richiede l'accesso perché è ciò che lega la persona al biglietto dell'ordine e al tracking. Chi non ha un account può comunque recensire: gli si rilascia un token ospite.
+**Il momento critico è l'ordine.** Il menu è una vetrina aperta a tutti; l'ordine richiede l'accesso perché è ciò che lega la persona al biglietto dell'ordine e al tracking. Chi non ha un account può comunque recensire: gli si rilascia un token ospite. Prima che l'evento inizi, ordini, scansioni dei contest e foto sono bloccati con un messaggio che ne spiega il motivo: fuori dal periodo dell'evento quei dati non sarebbero riconciliabili coi report, e mostrarlo subito è meglio che scoprirlo in liquidazione.
 
 **Il tracking** (`/track/:orderId`) mostra solo l'ordine: cosa contiene e in che stato è. Nessun prezzo, nessun dato del cliente. Quando l'ordine diventa pronto la schermata diventa verde — e su richiesta esplicita dell'utente può suonare e mandare una notifica.
 
 **I badge** sono nella pagina del profilo: si vincono **da soli**, senza che nessuno li assegni, e chi li ha vede la data in cui sono arrivati; chi non li ha ancora vede **a che punto è** ("2 su 3"), perché un obiettivo quasi raggiunto è più motivante di uno lontano. Chi si registra dopo che la feature è esistita li riceve lo stesso, perché il riconoscimento guarda alla **storia** e non al momento in cui è stato scritto il codice. I cinque badge sono globali sull'account e non hanno a che fare con un evento in particolare: sono un curriculum del visitatore, non un premio dell'evento. Nessuno può vedere i badge di un altro, e non esiste una classifica: l'app non mette le persone l'una contro l'altra.
+
+**Le recensioni non chiedono la prova d'acquisto.** Chi è registrato può recensire qualsiasi evento o stand, e una seconda recensione sullo stesso obiettivo viene rifiutata. Al posto del vecchio bollino «acquisto verificato» le pagine mostrano la **percentuale di recensioni da utenti registrati**: è un segnale di affidabilità leggibile da tutti, senza trasformare un controllo tecnico in un giudizio. Nelle recensioni di stand il visitatore può scrivere «cosa hai comprato». La moderazione è *a posteriori*: le recensioni sono visibili subito e l'amministrazione le nasconde solo se serve.
+
+**Foto, voti e contest fotografici.** Le foto della galleria partecipano automaticamente al contest fotografico dell'evento, se ce n'è uno aperto: non esistono foto «iscritte» a mano. Si vota **una volta per dispositivo per evento** — non per contest — e «mi piace» in galleria è un gesto separato, sempre per dispositivo, che si può togliere ripremendo. I conteggi dei voti restano nascosti al pubblico finché l'organizzazione non li pubblica o chiude il contest: il pubblico vede la gara, non il punteggio parziale.
 
 ---
 
@@ -106,11 +119,12 @@ Vede l'app dall'alto. È il ruolo che vede **tutti** gli eventi, anche quelli di
 **Responsabilità**
 
 - **Eventi**: creazione, modifica, duplicazione per la nuova edizione, pubblicazione (pubblico / non pubblico).
-- **Stand**: anagrafiche e numerazione. Ogni stand ha un **numero progressivo per evento**, che si ri assegna da un'unica schermata.
+- **Stand**: anagrafiche e numerazione. Ogni stand ha un **numero progressivo per evento**, che si riassegna da un'unica schermata.
 - **Utenti e ruoli**: inviti, attivazione, assegnazione dei ruoli per evento e per stand.
 - **Sponsor**: sono una configurazione dell'evento, non un'entità a sé.
-- **Pubblicità e social**: advertisement trasversali e pubblicazione su Facebook/Instagram.
-- **Estrazioni**: lotterie trasversali (non legate a un evento) con l'elenco dei biglietti. L'estrazione **attiva** compare nella slideshow e il biglietto estratto viene rivelato lettera per lettera. I biglietti importati restano **fuori dal sorteggio** finché qualcuno non li ammette: l'admin con «Metti in gioco» (o la spunta «Metti subito in gioco» all'import), oppure il visitatore che registra il proprio codice dalla pagina pubblica `/lotteria` (QR stampato dal pannello). Registrare il codice **ammette il cartoncino**, non dichiara la proprietà: il premio si ritira sempre col biglietto fisico, e di chi ha registrato non resta nulla sul server. Oltre a «Estrai tra i biglietti in gioco» c'è «Estrai tra tutti i biglietti»: il vincente esce bloccato («Solo admin») e solo l'organizzazione può rimetterlo in gioco. «Azzera estrazione» rimette in gioco i vincenti normali, **non** quelli estratti tra tutti.
+- **Pubblicità e social**: advertisement trasversali (non legati a un evento) che ruotano nella slideshow, con peso di frequenza e contatore di apparizioni azzerabile; pubblicazione delle foto selezionate su Facebook e Instagram da **un unico account di piattaforma**: se le credenziali Meta non sono configurate la feature resta spenta in silenzio e i post vengono marcati falliti subito, mai persi in attesa.
+- **Blog**: le notizie sono **trasversali** come gli advertisement — non appartengono a un evento, al più vi si collegano; si scrivono in bozza, si pinnano in home e si moderano nei commenti. Lo `writer` scrive e modifica, il `blog-admin` gestisce anche categorie, commenti ed eliminazione. Commentare richiede un account registrato, al massimo un commento per utente e articolo: la discussione resta attribuibile, il blog resta leggibile da tutti senza account.
+- **Estrazioni**: lotterie trasversali (non legate a un evento) con l'elenco dei biglietti. L'estrazione **attiva** compare nella slideshow e il biglietto estratto viene rivelato lettera per lettera. I biglietti importati restano **fuori dal sorteggio** finché qualcuno non li ammette: l'admin con «Metti in gioco» (o la spunta «Metti subito in gioco» all'import), oppure il visitatore che registra il proprio codice dalla pagina pubblica `/lotteria` (QR stampato dal pannello). Registrare il codice **ammette il cartoncino**, non dichiara la proprietà: il premio si ritira sempre col biglietto fisico, e di chi ha registrato non resta nulla sul server. Oltre a «Estrai tra i biglietti in gioco» c'è «Estrai tra tutti i biglietti»: il vincente esce bloccato («Solo admin») e solo l'organizzazione può rimetterlo in gioco. «Azzera estrazione» rimette in gioco i vincenti normali, **non** quelli estratti tra tutti. Il pannello può anche mettere in gioco **l'intera tiratura** in un colpo solo, a prescindere da pagina e filtri, ed eliminare i biglietti selezionati o tutta la tiratura. Quando un premio viene **ritirato**, il codice sparisce dalle pagine pubbliche e dalla slideshow — lo snapshot resta solo nel pannello — e ogni estrazione finisce in uno **storico** che sopravvive ad azzeramenti ed eliminazioni: serve solo l'eliminazione dell'estrazione a cancellarlo, perché «chi ha vinto e ritirato» è un fatto da poter rileggere a fine manifestazione.
 - **Reset**: azzeramento completo di un evento (ordini, transazioni, liquidazioni, saldi). È un'operazione distruttiva e va confermata due volte.
 
 **Cosa non fa**: non approva le adesioni stand al posto dell'organizzatore, per la regola di cui sopra.
@@ -129,14 +143,16 @@ Identità e descrizione, immagini, date, luogo, sito ufficiale. Poi le impostazi
 - **Fasce di commissione**: percentuali e quote fisse applicate sulle liquidazioni. Una fascia senza tetto copre gli incassi eccedenti le altre.
 - **Tema colore**: si applica alle pagine e alle postazioni dell'app locale.
 - **Fuso orario**: da cui dipende tutto ciò che ragiona sull'ora locale dell'evento. Per un evento italiano non serve quasi mai cambiarlo, ma per un evento serale all'estero sì.
-- **Adesione stand**: apertura, scadenza e regolamento. Se manca il regolamento, l'adesione non si può inviare.
-- **Sponsor e partner**: si caricano in anticipo con `enabled` spento e si accendono quando l'accordo è firmato.
+- **Adesione stand**: apertura, scadenza e regolamento. Se manca il regolamento, l'adesione non si può inviare; se la scadenza è passata, il wizard si chiude con un avviso esplicito anziché far fallire l'invio. Per gli stand nuovi il modulo è compilabile **anche da anonimo** e si riprende con un token salvato sul dispositivo.
+- **Sponsor e partner**: si caricano in anticipo con `enabled` spento e si accendono quando l'accordo è firmato. Compaiono **solo sul volantino stampabile** dell'evento, per scelta: sulle pagine web gli sponsor non si espongono, e il volantino è già il documento che la manifestazione distribuisce.
 
 **Operatività**
-- **Stand dell'evento**: approvare le adesioni (creando lo stand e assegnando il suo ruolo al richiedente), rifiutare o chiedere integrazioni, rinumerare.
-- **Prodotti e menu**: catalogo e categorie, con riordino.
-- **POI e contest**: punti di interesse, regole di estrazione automatica e QR.
-- **Casse stand**: il Master Cambio vede tutte le casse aperte e chiuse, con fondi e contenuti.
+- **Stand dell'evento**: approvare le adesioni (creando lo stand e assegnando il suo ruolo al richiedente), rifiutare o chiedere integrazioni — lo stato «Da integrare» rimette la palla allo stand senza bocciare la domanda — e rinumerare. L'adesione fa accettare **le fasce di commissione** all'atto della candidatura (una fascia senza tetto copre gli incassi oltre gli altri) e contiene una sezione facoltativa di **riduzione degli sprechi alimentari**: solo pratiche operative e verificabili, con punteggio dichiarato, perché una casella generica che chiunque può spuntare senza fare nulla non vale niente.
+- **Prodotti e menu**: catalogo e categorie, con riordino. Dal menu si generano i poster per i social, coi prezzi nella moneta dell'evento; ingredienti e allergeni entrano nel poster solo se spuntati, perché sono un'informazione dello stand, non un obbligo del formato.
+- **POI e contest**: punti di interesse, regole di estrazione automatica e QR. A fianco, i **contest fotografici** sulle foto di galleria: si aprono e chiudono dall'amministrazione, si possono riaprire, e la classifica vive nel pannello «Info» anche quando il pubblico non vede i conteggi.
+- **QR dell'evento**: menu, galleria, photobooth, contest, recensioni di ogni stand. La sezione admin li genera tutti in una volta, con nomi file descrittivi (cosa + evento), pronti per la stampa: in piazza un QR senza nome è un pezzo di carta anonimo.
+- **Banchi cambio**: il Master Cambio vede tutte le casse di cambio — aperte e chiuse — con fondo, contenuto e transazioni nel periodo scelto. È il rendiconto di chi risponde del contante, non delle casse degli stand.
+- **Statistiche**: analisi delle vendite (ore, prodotti, tempi di preparazione, mappa per stand) ed **esportazione CSV** di ogni sezione, oltre alla stampa; stima dei visitatori sulle **tre basi alternative** (§1.11) con la sovrapposizione fra categorie corretta sui carrelli reali; **confronto tra edizioni** della stessa manifestazione — quantità, fatturato per canale, lordo e trattenute delle liquidazioni, le tre stime — perché «com'è andata?» si risponde confrontando, non ricordando. I tre conti restano separati anche qui: il confronto non somma ciò che l'evento tiene distinto.
 
 **La delega è il punto chiave.** Il gestore evento non deve fare il lavoro in prima persona: assegna `exchange-admin` a chi gestisce i crediti, `photo-admin` a chi gestisce le foto, `event-cashier` a chi gestisce la cassa unica. Lui resta il responsabile complessivo.
 
@@ -150,9 +166,9 @@ Possiede uno o più stand. Per lui l'app è un'azienda, e non ha bisogno dell'or
 
 - **Profilo dello stand**: nome, descrizione, immagine di copertina, categorie.
 - **Menu e prodotti**: cosa vende e a quanto (i prezzi sono in crediti dell'evento).
-- **Ordini**: riceve, avanza gli stati, marca i prodotti come pronti, stampa la ricevuta.
+- **Ordini**: riceve, avanza gli stati, marca i prodotti come pronti, stampa la ricevuta. Dalla gestione stand si apre anche la **pagina tracking dedicata** dello stand — identità in verticale a sinistra, solo il tracking degli ordini a destra — da tenere su uno schermo rivolto al cliente: è la coda che il cliente legge mentre aspetta, senza dover chiedere «il mio è pronto?».
 - **Cassa**: apre la sua postazione, incassa in contanti, con POS o in crediti. Ogni postazione ha la sua cassa.
-- **Resoconto**: il venduto per prodotto, distinguendo i prodotti in omaggio (che non generano fatturato) e la parte incassata col POS.
+- **Resoconto**: il venduto per prodotto, distinguendo i prodotti in omaggio (che non generano fatturato) e la parte incassata col POS. In cassa un **contatore omaggi** mostra in tempo reale quanti ordini omaggio sono passati e si accende oltre la soglia del 5%: l'omaggio è legittimo, ma deve restare una scelta, non un'abitudine invisibile.
 - **Il rapporto con l'ordine è diretto**: chi ha creato l'ordine è il proprietario della ricevuta, quindi non serve alcun intermediario per stamparla o cancellarlo.
 
 **Liquidazione**: quando l'evento chiude, il gestore stand **non incassa in autonomia**. Va in liquidazione presso il `exchange-admin`, che converte i crediti guadagnati in euro applicando la commissione prevista dall'evento. La liquidazione può andare in due direzioni:
@@ -171,9 +187,9 @@ Non "amministra": **usa**. Ha un compito preciso per turno. È il ruolo più dif
 | Ruolo | Cosa fa, schermata |
 |---|---|
 | `cashier` | Cassa dello stand: prende ordini, incassa, stampa ricevuta |
-| `kitchen` | Cucina: legge gli ordini e segna what's pronto |
+| `kitchen` | Cucina: legge gli ordini e segna i prodotti pronti |
 | `stand-pickup` | Ritiro: legge gli ordini e li consegna |
-| `exchange-admin` | Banco cambio: carica crediti, rimbrosa, gestisce le casse e le richieste alla cassa master |
+| `exchange-admin` | Banco cambio: carica crediti, rimborsa, gestisce le casse e le richieste alla cassa master, collega il cliente registrato via QR e corregge i saldi senza movimento di denaro |
 | `event-cashier` | Cassa unica: ordini di tutti gli stand dell'evento |
 | `photo-print` | Stampa le foto ai visitatori |
 | `photo-admin` | Carica e cancella foto e cornici |
@@ -185,9 +201,13 @@ Non "amministra": **usa**. Ha un compito preciso per turno. È il ruolo più dif
 4. **Consegna** — l'ordine passa a *ready* e resta in coda per un tempo limitato, poi sparisce.
 5. **Notifica** — al cliente arriva l'avviso che è pronto (schermata e, se l'ha chiesto, notifica push).
 
-**Il banco cambio è un caso a parte** perché ha una catena di fiducia. Ogni postazione apre la **propria** cassa con un nome; alla fine del turno la chiude e il fondo torna al banco master. Se il contenuto scende sotto la soglia di sicurezza, la postizione **manda da sola la richiesta** di rifornimento. Le richieste sono mono-valuta per scelta: una richiesta di euro e una di crediti restano due richieste distinte, perché accorparle nasconderebbe al cassiere master che cosa è stato davvero chiesto.
+**I coupon si applicano in cassa**, digitando il codice o scansionando il QR: sconto in percentuale o in crediti, prodotto in omaggio (anche con formula tipo 2×1, con tetto di omaggi per presentazione), oppure **buono valore** che accredita token direttamente sul portafoglio del cliente. Due regole che proteggono i conti: lo sconto **percentuale non si applica ai pagamenti in crediti** — sarebbe un doppio sconto sulla moneta dell'evento — e ogni regola (presentazioni massime, limite per utente, scadenza) è verificata dal server, non dal pulsante in pagina.
 
-**La foto, infine, è un flusso a parte dal cibo**: il photobooth compone la foto con cornice e hashtag e la rende subito scaricabile. Chi stampa non ha permessi di cancellazione; chi amministra le foto sì.
+**Il banco cambio è un caso a parte** perché ha una catena di fiducia. Ogni postazione apre la **propria** cassa con un nome; alla fine del turno la chiude e il fondo torna al banco master. Se il contenuto scende sotto la soglia di sicurezza impostata per quella cassa, la postazione **manda da sola la richiesta** di rifornimento — e lo stesso vale se il contenuto diventa **negativo**, anche a soglia spenta: un buco non aspetta la guardia bassa. Le richieste sono mono-valuta per scelta: una richiesta di euro e una di crediti restano due richieste distinte, perché accorparle nasconderebbe al cassiere master che cosa è stato davvero chiesto. Il **rimborso si chiede in euro** (l'operatore vede l'importo in euro e converte in token solo per l'API, che rifiuta prima di scrivere se il saldo non basta: niente saldi negativi silenziosi). Il cliente può collegare il proprio portafoglio mostrando il **QR personale**: l'operatore lo scansiona e il cliente registrato compare in elenco, già selezionato. Gli accrediti di ogni cliente sono visibili in lista (quanti e quando), perché «me l'ha già caricato?» è una domanda da banco, non da assistenza. Una **cassa chiusa è sola lettura** — restano i rendiconti — e l'azzeramento totale del banco cambio cancella le casse per ripartire puliti: le postazioni devono riaprirne una, perché un riferimento a una cassa cancellata non deve sopravvivere in silenzio.
+
+**Senza rete non ci si ferma** (§1.10): la postazione compie il suo lavoro sull'**app locale offline** e la sincronizzazione porta tutto sul cloud quando la connessione torna — ordini compresi, coi loro istanti reali, così un ordine delle 23:50 sincronizzato alle 00:05 non finisce nel giorno sbagliato dei report. Gli ordini registrati **dopo la chiusura dell'evento** (§1.10) vengono rifiutati al push e mostrati in un'apposita sezione «rifiutati», con data/ora locale e motivo: l'operatore li vede, li gestisce e li archivia; gli altri ordini del pacchetto proseguono, perché un rifiuto singolo non deve bloccare la coda.
+
+**La foto, infine, è un flusso a parte dal cibo**: il photobooth compone la foto con cornice e hashtag e la rende subito scaricabile, anche a chi non ha un account. Dalla galleria si stampano le foto ai visitatori, si inviano più foto insieme a un unico indirizzo email (col consenso marketing registrato) e si pubblicano sui social solo immagini — un video non diventa un post. Chi stampa non ha permessi di cancellazione; chi amministra le foto sì.
 
 ---
 
@@ -203,8 +223,9 @@ Tre conti distinti, spesso confusi. Tenerli separati è la regola.
 
 Due conseguenze pratiche che vale la pena ricordare:
 
-- **I POS non passano dalla cassa.** Il POS alimenta i **report**, non il contenuto fisico del cassino. Il contenuto si muove solo con i flussi `cash`.
+- **I POS non passano dalla cassa.** Il POS alimenta i **report**, non il contenuto fisico della cassa. Il contenuto si muove solo con i flussi `cash`.
 - **Il saldo del visitatore è unico per evento**, non per cassa. Un rimborso dato dalla cassa 2 può rimborsare crediti caricati alla cassa 1: è lo stesso portafoglio.
+- **Correggere un saldo non è incassare.** La correzione (accredito o addebito deciso dall'operatore, per esempio per un errore di caricamento) muove il portafoglio **senza toccare il contenuto della cassa né generare un incasso**: è registrata come aggiustamento, così i tre conti restano quadrati e la correzione resta spiegabile a chi legge il rendiconto.
 
 ---
 
@@ -224,6 +245,10 @@ Due conseguenze pratiche che vale la pena ricordare:
 | **POI** | Punto di interesse di un contest |
 | **Cornice** | Bordo grafico applicato alle foto del photobooth |
 | **Omaggio** | Ordine senza pagamento: conta nei prodotti, non nel fatturato |
+| **Coupon** | Codice promozionale applicato in cassa: sconto, prodotto in omaggio o buono valore che accredita token. Le regole di validità le verifica il server |
+| **Buono valore** | Coupon «value»: al riscatto accredita token sul portafoglio del cliente, senza passare da un ordine |
+| **App locale** | La versione offline dell'app, installata nella postazione dell'evento: vende senza rete e si sincronizza col cloud al ritorno della connessione |
+| **Master Cambio** | Il rendiconto unico di tutte le casse di cambio dell'evento: fondi, contenuti e transazioni per cassa |
 | **Adesione** | Domanda di partecipazione di uno stand, con i propri stati |
 | **Badge** | Riconoscimento che il visitatore si assegna da solo; nessuno lo concede e nessuno può premiare in base alla spesa |
 | **Fuso orario dell'evento** | Da quale ora locale si misura l'evento; gli orari sono salvati in UTC e convertiti con questo |
