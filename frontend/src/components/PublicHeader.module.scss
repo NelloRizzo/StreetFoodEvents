@@ -29,16 +29,11 @@
 }
 
 .brandMark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 2.25rem;
-  aspect-ratio: 1;
+  height: 2.25rem;
   border-radius: 0.7rem;
-  background: linear-gradient(145deg, var(--color-brand) 0%, var(--color-highlight, #f4c978) 100%);
-  color: #fff8ee;
-  font-weight: 800;
-  font-size: 0.75rem;
-  letter-spacing: 0.04em;
+  flex-shrink: 0;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--color-brand), transparent 70%);
   transition: transform var(--ease-standard, 180ms ease);
 }

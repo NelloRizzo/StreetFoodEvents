@@ -223,7 +223,7 @@ export function AdminSidebar({ isMobileOpen, onMobileClose, onSelectEvent }: Adm
       >
         <div className={styles.sidebarHeader}>
           <NavLink className={styles.brand} to="/admin/dashboard" onClick={onMobileClose}>
-            <span className={styles.brandMark}>SF</span>
+            <img className={styles.brandMark} src="/favicon.svg" alt="" aria-hidden="true" width={36} height={36} />
             {!isCollapsed && (
               <span className={styles.brandText}>Admin</span>
             )}
