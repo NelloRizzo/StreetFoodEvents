@@ -5,7 +5,7 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 - _(nessun bug aperto: vedi CHANGELOG.md)_
 
 ## Prossime Implementazioni
-- **Frontend su Render: da Web Service a Static Site (priorità bassa)** — eliminare il wakeup della shell: il frontend è già solo file statici serviti da `frontend/server.mjs`, quindi il lavoro è di configurazione, non di codice applicativo. Punti da gestire: ① il tipo su Render **non si converte in-place**, va creato un nuovo servizio Static Site e sostituito il vecchio (nome/host `streetfoodevents.onrender.com` da preservare: `type: static`, `staticPublishPath: ./dist`, via `startCommand`/`plan`); ② unificare le due build in un'unica cartella pubblicata — oggi `server.mjs:68-72` smista `/` → `dist/` e `/customers/` → `dist-customers/` (PWA clienti): cambiare l'`outDir` di `vite.customer.config.ts` in `dist/customers` (la base `/customers/` è già predisposta) o copiare `dist-customers` dentro `dist/customers` nella buildCommand; ③ rewrite nell'ordine `/customers/* → /customers/index.html` poi `/* → /index.html`; ④ replicare gli header di cache di `server.mjs:40-46` (`no-cache` su html/`sw.js`/manifest, `immutable` sugli asset) con regole header, altrimenti la PWA clienti resta inchiodata al vecchio service worker. **Motivo della priorità bassa**: risolve solo il wakeup della shell — le pagine aprono subito dalla CDN, ma i dati aspettano comunque il cold start del backend free (~50 s dopo idle), perché `VITE_API_URL` punta al web service API (`render.yaml:53`). Per azzerare anche quello serve il backend a pagamento o un keepalive su `/health`: decisione separata. Stima: ~30 minuti.
+_(nessuna implementazione in programma)_
 
 ## Debiti tecnici noti
 
