@@ -64,10 +64,9 @@ services:
         value: public, max-age=31536000, immutable
     routes:
       # SPA fallback: customers PWA first, then operator app.
-      # IMPORTANT: these MUST be Rewrite, not Redirect. Render preserves any
-      # routing rules configured in the Dashboard that are not listed here:
-      # a stale Dashboard Redirect on /* or /events/* wins over these rules
-      # and breaks client-side routing (see AGENTS.md).
+      # IMPORTANT: these MUST be Rewrite, not Redirect. The production site was
+      # created manually, so Dashboard rules win and must be fixed by hand:
+      # a stale Redirect on /* or /events/* breaks SPA routing (see AGENTS.md).
       - type: rewrite
         source: /customers
         destination: /customers/index.html
