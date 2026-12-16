@@ -32,7 +32,7 @@ export default defineConfig(({ command }) => {
       react(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['pwa-icon.svg', 'pwa-64x64.png', 'pwa-192x192.png', 'pwa-512x512.png', 'maskable-icon-512x512.png', 'apple-touch-icon-180x180.png'],
+        includeAssets: ['pwa-icon.svg', 'pwa-64x64.png', 'pwa-192x192.png', 'pwa-512x512.png', 'maskable-icon-512x512.png', 'apple-touch-icon-180x180.png', 'favicon.ico', 'favicon-32x32.png'],
         manifest: {
           name: 'Street Food Events',
           short_name: 'Street Food Events',

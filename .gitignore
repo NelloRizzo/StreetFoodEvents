@@ -46,6 +46,10 @@ distro/
 Thumbs.db
 Desktop.ini
 
+# Source image assets (keep generated icons in frontend/public)
+docs/icon.*
+
+
 # IDE/editor
 .vscode/*
 !.vscode/extensions.json
