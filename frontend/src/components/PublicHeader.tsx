@@ -39,7 +39,7 @@ export function PublicHeader({ showTracking, trackingEnabled, onToggleTracking }
     <header className={styles.header}>
       <div className={styles.inner}>
         <Link className={styles.brand} to="/" aria-label="Street Food Events home">
-          <img className={styles.brandMark} src="/favicon.svg" alt="" aria-hidden="true" width={36} height={36} />
+          <img className={styles.brandMark} src="/favicon.ico" alt="" aria-hidden="true" width={36} height={36} />
           <span className={styles.brandText}>Street Food Events</span>
         </Link>
 
