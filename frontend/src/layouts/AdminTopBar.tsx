@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
 import { useAuth } from '../features/auth/auth-context'
+import { useAdminEvent } from './AdminEventContext'
 import { apiRequest } from '../lib/api'
 import { Avatar } from '../components/Avatar'
 import styles from './AdminTopBar.module.scss'
@@ -108,6 +109,7 @@ function buildBreadcrumbs(pathname: string): Crumb[] {
 
 export function AdminTopBar({ onMenuToggle, trackingEnabled, onToggleTracking }: AdminTopBarProps) {
   const { user } = useAuth()
+  const { selectedEventId } = useAdminEvent()
   const location = useLocation()
   const breadcrumbs = useMemo(() => buildBreadcrumbs(location.pathname), [location.pathname])
   const [names, setNames] = useState<Record<string, string>>({})
@@ -164,7 +166,7 @@ export function AdminTopBar({ onMenuToggle, trackingEnabled, onToggleTracking }:
   }
 
   const eventCrumb = breadcrumbs.find((c) => c.kind === 'event')
-  const eventId = eventCrumb?.segment
+  const eventId = eventCrumb?.segment ?? selectedEventId
   const publicHref = eventId ? `/events/${eventId}` : '/'
 
   return (
@@ -213,7 +215,7 @@ export function AdminTopBar({ onMenuToggle, trackingEnabled, onToggleTracking }:
           </button>
         )}
         <Link className={styles.publicLink} to={publicHref} target="_blank" rel="noopener">
-          {'\u{1F310}'} {eventId ? 'Pagina pubblica evento' : 'Modalità pubblica'}
+          {'\u{1F310}'} {eventId ? 'Pagina pubblica evento' : 'Modalità pubblica (nessun evento selezionato)'}
         </Link>
         <Link className={styles.userLink} to="/admin/dashboard">
           <Avatar

@@ -82,9 +82,6 @@ const STAND_TYPE_EMOJIS = {
 export function EventDetailPage() {
   const { eventId } = useParams<{ eventId: string }>()
   const [searchParams] = useSearchParams()
-  useEffect(() => {
-    if (searchParams.get('photoBooth') === '1') setShowPhotoBooth(true)
-  }, [searchParams])
   /* Nella PWA clienti alcune rotte della build operatore non sono montate nel
      customer-router: i link che le puntano cadrebbero nel catch-all e
      rimanderebbero alla home, quindi qui vengono nascosti. */
@@ -97,6 +94,9 @@ export function EventDetailPage() {
   const [favLoading, setFavLoading] = useState(false)
   const [modal, setModal] = useState<{ open: boolean; variant: 'alert' | 'confirm'; title: string; message: string; onConfirm?: () => void; danger?: boolean }>({ open: false, variant: 'alert', title: '', message: '' })
   const [showPhotoBooth, setShowPhotoBooth] = useState(false)
+  useEffect(() => {
+    if (searchParams.get('photoBooth') === '1') setShowPhotoBooth(true)
+  }, [searchParams])
   const [now] = useState(() => Date.now())
   const [userBalance, setUserBalance] = useState<number | null>(null)
   const [altroMenuOpen, setAltroMenuOpen] = useState(false)

@@ -317,8 +317,12 @@ export function AdminSidebar({ isMobileOpen, onMobileClose, onSelectEvent }: Adm
                 {user ? `${user.firstName} ${user.lastName}` : ''}
               </span>
               <span className={styles.userDropdownEmail}>{user?.email}</span>
-              <NavLink className={styles.userDropdownAction} to="/" onClick={onMobileClose}>
-                Modalità pubblica
+              <NavLink
+                className={styles.userDropdownAction}
+                to={selectedEventId ? `/events/${selectedEventId}` : '/'}
+                onClick={onMobileClose}
+              >
+                {selectedEventId ? 'Pagina pubblica evento' : 'Modalità pubblica (nessun evento selezionato)'}
               </NavLink>
               <button
                 type="button"
