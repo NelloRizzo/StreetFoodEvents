@@ -7,8 +7,11 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
-/* Customers PWA — public+standalone routes only, installable + offline app-shell.
-   Build output → dist-customers/, served by server.mjs at /customers/.
+/* Customers PWA - public+standalone routes only, installable + offline app-shell.
+   Build output -> dist/customers/ (inside operator dist) so a single static
+   publish folder serves / (operator) and /customers/ (PWA).
+   Build order matters: run operator `build` first, then `build:customers`
+   (the operator build empties dist/).
    Shared codebase with the operator app (same source), just a different
    entry (customers.html + main-customers.tsx) and basename '/customers'. */
 export default defineConfig(({ command }) => {
@@ -68,24 +71,24 @@ export default defineConfig(({ command }) => {
           navigateFallback: '/customers/customers.html',
         },
       }),
-      /* SPA fallback: customers.html → index.html (+404.html) in dist-customers
+      /* SPA fallback: customers.html -> index.html (+404.html) in dist/customers
          so navigateFallback && /customers/* routes resolve client-side. */
       {
         name: 'customers-spa-fallback',
         apply: 'build',
         closeBundle() {
-          const out = resolve(__dirname, 'dist-customers')
+          const out = resolve(__dirname, 'dist', 'customers')
           const src = resolve(out, 'customers.html')
           if (existsSync(src)) {
             copyFileSync(src, resolve(out, 'index.html'))
             copyFileSync(src, resolve(out, '404.html'))
-            console.log('✓ dist-customers: customers.html → index.html + 404.html (SPA fallback)')
+            console.log('OK dist/customers: customers.html -> index.html + 404.html (SPA fallback)')
           }
         },
       },
     ],
     build: {
-      outDir: 'dist-customers',
+      outDir: 'dist/customers',
       emptyOutDir: true,
       rollupOptions: {
         input: {

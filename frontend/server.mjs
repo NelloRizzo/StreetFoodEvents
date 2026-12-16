@@ -4,12 +4,17 @@ import { join, extname, normalize, sep } from 'node:path'
 
 const PORT = process.env.PORT ?? 3000
 const DIST = join(import.meta.dirname, 'dist')
-const DIST_CUSTOMERS = join(import.meta.dirname, 'dist-customers')
+// Prefer the unified static layout (dist/customers) used by Render Static Site;
+// fall back to the legacy sibling dist-customers output.
+const DIST_CUSTOMERS = existsSync(join(DIST, 'customers'))
+  ? join(DIST, 'customers')
+  : join(import.meta.dirname, 'dist-customers')
 const CUSTOMERS_PREFIX = '/customers'
 
 /* Serves the two static builds built by Vite in the same repo:
-   - dist/          → operator app (SPA, served at /)
-   - dist-customers → customers PWA (SPA + installable, served at /customers/)
+   - dist/            -> operator app (SPA, served at /)
+   - dist/customers/  -> customers PWA (SPA + installable, served at /customers/)
+     (legacy fallback: dist-customers/)
    Both are client-side routed: any path not matching a real file falls back
    to that app's index.html (SPA). */
 
