@@ -64,6 +64,11 @@ services:
         value: public, max-age=31536000, immutable
     routes:
       # SPA fallback: customers PWA first, then operator app.
+      # NOTE: Static Site directory redirects (/events/ -> /events/index.html)
+      # win over rewrites, so the SPA shells must also be emitted as
+      # dist/events/index.html and dist/customers/events/index.html (see the
+      # build scripts). Directory-style URLs then land on a real file without
+      # looping; no route entry can fix this alone.
       - type: rewrite
         source: /customers
         destination: /customers/index.html

@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "vite",
     "dev:customers": "vite --config vite.customer.config.ts",
-    "build": "tsc -b && vite build",
-    "build:customers": "tsc -b && vite build --config vite.customer.config.ts",
+    "build": "tsc -b && vite build && node scripts/copy-spa-shells.mjs",
+    "build:customers": "tsc -b && vite build --config vite.customer.config.ts && node scripts/copy-spa-shells.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
