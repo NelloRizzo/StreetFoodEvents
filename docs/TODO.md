@@ -2,7 +2,7 @@
 _(ogni voce è separata dalle altre con una riga bianca)_
 
 ## Bug riscontrati in questa sessione
-- _(nessun bug aperto: vedi CHANGELOG.md)_
+- i link dalla dashboard di admin non funzionano
 
 ## Prossime Implementazioni
 
