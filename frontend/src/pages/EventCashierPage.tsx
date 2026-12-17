@@ -159,7 +159,7 @@ export function EventCashierPage() {
         const [stationData, epData, usersData] = await Promise.all([
           apiRequest<{ items: Station[] }>(`/stations?standId=${selectedStandId}`),
           apiRequest<{ items: EventProduct[] }>(`/event-products?eventId=${eventId}&standId=${selectedStandId}`),
-          apiRequest<{ items: User[] }>('/users'),
+          apiRequest<{ items: User[] }>(`/users/select?eventId=${eventId}`),
         ])
 
         setStations(stationData.items)

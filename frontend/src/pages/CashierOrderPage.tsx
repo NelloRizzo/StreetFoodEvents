@@ -131,7 +131,7 @@ export function CashierOrderPage() {
           apiRequest<{ item: { name: string; currencyName: string; currencySymbol: UploadedImage | null; cashPaymentsEnabled?: boolean; unifiedCashierEnabled?: boolean } }>(`/events/${eventId}`),
           apiRequest<{ items: Station[] }>(`/stations?standId=${standId}`),
           apiRequest<{ items: EventProduct[] }>(`/event-products?eventId=${eventId}&standId=${standId}`),
-          apiRequest<{ items: User[] }>('/users'),
+          apiRequest<{ items: User[] }>(`/users/select?eventId=${eventId}`),
         ])
 
         setEventName(eventData.item.name)

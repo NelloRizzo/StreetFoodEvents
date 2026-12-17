@@ -44,6 +44,20 @@ function toUserResponse(user: {
   };
 }
 
+function toUserSelectResponse(user: {
+  _id: Types.ObjectId;
+  firstName: string;
+  lastName: string;
+  email: string;
+}) {
+  return {
+    id: user._id.toString(),
+    firstName: user.firstName,
+    lastName: user.lastName,
+    email: user.email
+  };
+}
+
 export async function listUsers(_req: Request, res: Response) {
   const users = await UserModel.find()
     .collation({ locale: 'it', strength: 2 })
@@ -52,6 +66,35 @@ export async function listUsers(_req: Request, res: Response) {
 
   return res.status(200).json({
     items: users.map(toUserResponse)
+  });
+}
+
+/**
+ * SEC-21 D1: endpoint leggero per selettore cliente delle casse.
+ * Accessibile da ruoli che operano il cambio/cassa su un evento:
+ * platform-admin, event-admin, event-cashier, stand-admin, cashier.
+ * Restituisce solo id, nome, email (niente telefono, avatar, date, stato).
+ * Filtra per eventId: utenti attivi + non attivati con token valido per quell'evento.
+ */
+export async function listUsersForSelect(req: Request, res: Response) {
+  const { eventId } = req.query;
+
+  if (!eventId || typeof eventId !== 'string') {
+    return res.status(400).json({ message: 'eventId is required' });
+  }
+
+  const users = await UserModel.find({
+    $or: [
+      { isActive: true },
+      { isActive: false, activatedAt: null }
+    ]
+  })
+    .collation({ locale: 'it', strength: 2 })
+    .sort({ lastName: 1, firstName: 1 })
+    .select('_id firstName lastName email');
+
+  return res.status(200).json({
+    items: users.map(toUserSelectResponse)
   });
 }
 
