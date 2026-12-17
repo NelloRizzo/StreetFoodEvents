@@ -1,5 +1,13 @@
 import { connectDatabase, disconnectDatabase } from '../config/database';
+import { permissions } from '../models/std-permissions';
+import { RoleModel } from '../models/role.model';
 import { UserModel } from '../models/user.model';
+import { UserRoleModel } from '../models/user-role.model';
+import {
+    isValidPassword,
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH
+} from '../utils/password-policy';
 import * as argon2 from 'argon2';
 import mongoose from 'mongoose';
 
@@ -13,8 +21,10 @@ async function run() {
         process.exit(1);
     }
 
-    if (adminPassword.length < 8) {
-        console.error('Password must be at least 8 characters long');
+    if (!isValidPassword(adminPassword)) {
+        console.error(
+            `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`
+        );
         process.exit(1);
     }
 
@@ -41,12 +51,39 @@ async function run() {
         isActive: true,
     });
 
+    // SEC-12: il reset riparte da un database vuoto (nessun utente preesistente
+    // viene toccato), quindi l'admin appena creato riceve subito il ruolo
+    // platform-admin — è il sostituto dello script del bootstrap HTTP rimosso.
+    const platformAdminRole = await RoleModel.findOneAndUpdate(
+        { slug: 'platform-admin', scope: 'platform' },
+        {
+            $set: {
+                name: 'Platform Admin',
+                slug: 'platform-admin',
+                scope: 'platform',
+                description: 'Gestisce l’intera piattaforma e tutti gli eventi.',
+                permissions: [...permissions],
+                isSystem: true,
+                isActive: true,
+            },
+        },
+        { new: true, upsert: true },
+    );
+
+    await UserRoleModel.create({
+        userId: admin._id,
+        roleId: platformAdminRole._id,
+        assignedBy: admin._id,
+        isActive: true,
+    });
+
     console.log('Database reset successfully');
     console.log('');
     console.log('Admin user created:');
     console.log('  Email:    admin@streetfoodevents.test');
     console.log('  Password: ' + adminPassword);
     console.log('  ID:       ' + admin._id.toString());
+    console.log('  Ruolo:    platform-admin');
 }
 
 void run()

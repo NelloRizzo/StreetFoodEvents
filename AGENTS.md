@@ -59,6 +59,7 @@ Express + Mongoose + argon2 session auth (httpOnly cookie). ESM, TypeScript, Nod
 | `npm run test` | `vitest run` (187 tests) |
 | `npm run populate:database` | `tsx src/scripts/populate-database.ts` |
 | `npm run reset:database` | `tsx src/scripts/reset-database.ts --password=<password>` |
+| `npm run bootstrap:admin` | `tsx src/scripts/bootstrap-admin.ts --password=<password>` (SEC-12: crea il primo `platform-admin` su DB senza admin. **Non distruttivo e idempotente**: se esiste già un'assegnazione platform-admin attiva non scrive nulla; non modifica mai utenti esistenti) |
 
 ### Gotchas
 - MongoDB requires a replica set (`replicaSet=rs0`).
