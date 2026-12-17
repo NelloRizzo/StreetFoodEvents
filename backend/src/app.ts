@@ -10,6 +10,7 @@ import morgan from 'morgan';
 
 import { env } from './config/env';
 import { getAllowedOrigins } from './config/origins';
+import { csrfOriginGuard } from './middlewares/csrf-origin.middleware';
 import { authRouter } from './routes/auth.routes';
 import { eventProductsRouter } from './routes/event-products.routes';
 import { eventsRouter } from './routes/events.routes';
@@ -87,6 +88,10 @@ app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 app.use(cookieParser());
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
+
+// SEC-11 (D2 cross-site): block cookie-authenticated cross-site mutations when
+// the browser supplies an Origin/Referer that is not in the allowlist.
+app.use('/api', csrfOriginGuard);
 
 app.get('/health', (_req, res) => {
     return res.status(200).json({
