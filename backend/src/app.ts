@@ -9,6 +9,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 
 import { env } from './config/env';
+import { getAllowedOrigins } from './config/origins';
 import { authRouter } from './routes/auth.routes';
 import { eventProductsRouter } from './routes/event-products.routes';
 import { eventsRouter } from './routes/events.routes';
@@ -52,22 +53,27 @@ export const app = express();
 app.disable('x-powered-by');
 app.set('sessionCookieName', env.AUTH_SESSION_COOKIE_NAME);
 
-const allowedOrigins = [
-    'http://localhost:5173',
-    'http://localhost:4000',
-    'https://streetfoodevents.onrender.com',
-    'https://streetfoodevents-api.onrender.com',
-    'https://streetfoodevents-2.onrender.com',
-    'https://streetfoodevents-backend.onrender.com'
-];
+const allowedOrigins = getAllowedOrigins();
 
 app.use(
     cors({
         origin: (origin, callback) => {
-            if (!origin || allowedOrigins.includes(origin)) {
+            if (!origin) {
+                callback(null, true);
+                return;
+            }
+            // Normalize to compare; allow only configured origins (strict allowlist).
+            let normalized = origin;
+            try {
+                normalized = new URL(origin).origin;
+            } catch {
+                callback(null, false);
+                return;
+            }
+            if (allowedOrigins.has(normalized)) {
                 callback(null, true);
             } else {
-                callback(null, origin);
+                callback(null, false);
             }
         },
         credentials: true,
