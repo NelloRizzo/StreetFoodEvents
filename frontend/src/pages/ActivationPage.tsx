@@ -13,8 +13,8 @@ export function ActivationPage() {
 
   const handleSubmit = async () => {
     setError('')
-    if (!password || password.length < 8) {
-      setError('La password deve essere di almeno 8 caratteri')
+    if (!password || password.length < 12 || password.length > 128) {
+      setError('La password deve essere tra 12 e 128 caratteri')
       return
     }
     if (password !== confirm) {
@@ -54,13 +54,14 @@ export function ActivationPage() {
             </p>
             <form onSubmit={(e) => { e.preventDefault(); handleSubmit() }}>
               <label className={styles.field}>
-                Password (minimo 8 caratteri)
+                Password (da 12 a 128 caratteri)
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  minLength={8}
+                  minLength={12}
+                  maxLength={128}
                   autoComplete="new-password"
                 />
               </label>

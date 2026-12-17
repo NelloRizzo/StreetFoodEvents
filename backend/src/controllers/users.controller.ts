@@ -5,6 +5,11 @@ import { Types } from 'mongoose';
 import { UserModel } from '../models/user.model';
 import { sendActivationEmail } from '../services/email.service';
 import { generateActivationToken } from '../utils/activation-token';
+import {
+  isValidPassword,
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH
+} from '../utils/password-policy';
 import { env } from '../config/env';
 
 function isValidObjectId(value: string) {
@@ -227,8 +232,10 @@ export async function updateUser(req: Request, res: Response) {
   }
 
   if (req.body.password && typeof req.body.password === 'string') {
-    if (req.body.password.length < 8) {
-      return res.status(400).json({ message: 'Password must be at least 8 characters' });
+    if (!isValidPassword(req.body.password)) {
+      return res.status(400).json({
+        message: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`
+      });
     }
     user.passwordHash = await argon2.hash(req.body.password);
   }

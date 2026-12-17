@@ -53,6 +53,8 @@ export const app = express();
 
 app.disable('x-powered-by');
 app.set('sessionCookieName', env.AUTH_SESSION_COOKIE_NAME);
+// Behind Render/other reverse proxy: needed so req.ip and rate-limit see the real client IP.
+app.set('trust proxy', 1);
 
 const allowedOrigins = getAllowedOrigins();
 

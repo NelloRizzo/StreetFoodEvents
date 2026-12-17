@@ -13,12 +13,21 @@ import { UserStationModel } from '../models/user-station.model';
 import { deleteImage } from '../services/cloudinary-upload.service';
 import { hashActivationToken } from '../utils/activation-token';
 import {
+  isValidPassword,
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH
+} from '../utils/password-policy';
+import {
   clearSessionCookie,
   generateSessionToken,
   getSessionExpiryDate,
   hashSessionToken,
   setSessionCookie
 } from '../utils/session';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Constant-work comparison for unknown emails (no timing-based user enumeration).
+const DUMMY_PASSWORD_HASH_PROMISE = argon2.hash('dummy-password-for-login-timing');
 
 async function getUserAdminInfo(userId: string) {
   const platformRoleIds = await RoleModel.find({ scope: 'platform' }).distinct('_id');
@@ -77,9 +86,15 @@ export async function register(req: Request, res: Response) {
     });
   }
 
-  if (password.length < 8) {
+  if (!EMAIL_PATTERN.test(email)) {
     return res.status(400).json({
-      message: 'Password must be at least 8 characters'
+      message: 'Invalid email address'
+    });
+  }
+
+  if (!isValidPassword(password)) {
+    return res.status(400).json({
+      message: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`
     });
   }
 
@@ -146,29 +161,32 @@ export async function login(req: Request, res: Response) {
 
   const user = await UserModel.findOne({ email }).select('+passwordHash');
 
+  // Same work whether the email exists or not: never skip the hash verification.
+  const passwordHash = user?.passwordHash ?? (await DUMMY_PASSWORD_HASH_PROMISE);
+  const isPasswordValid = await argon2.verify(passwordHash, password);
+
   if (!user) {
-    return res.status(401).json({
-      message: 'Invalid credentials'
-    });
+    return res.status(401).json({ message: 'Invalid credentials' });
   }
 
-  if (!user.isActive || !user.passwordHash) {
-    if (!user.activatedAt && !user.passwordHash) {
+  // Invited accounts have no password yet: keep the distinct "not activated"
+  // message documented for the invite flow, but only after the hash check.
+  if (!user.passwordHash) {
+    if (!user.activatedAt) {
       return res.status(403).json({
         message: 'Account non ancora attivato: controlla la tua email e segui il link di attivazione'
       });
     }
-    return res.status(403).json({
-      message: 'Account disattivato'
-    });
+    return res.status(403).json({ message: 'Account disattivato' });
   }
 
-  const isPasswordValid = await argon2.verify(user.passwordHash, password);
-
   if (!isPasswordValid) {
-    return res.status(401).json({
-      message: 'Invalid credentials'
-    });
+    return res.status(401).json({ message: 'Invalid credentials' });
+  }
+
+  // Account state is revealed only after the correct password was supplied.
+  if (!user.isActive) {
+    return res.status(403).json({ message: 'Account disattivato' });
   }
 
   const sessionToken = generateSessionToken();
@@ -299,8 +317,10 @@ export async function updateMe(req: Request, res: Response) {
       return res.status(400).json({ message: 'Current password is incorrect' });
     }
 
-    if (req.body.newPassword.length < 8) {
-      return res.status(400).json({ message: 'New password must be at least 8 characters' });
+    if (!isValidPassword(req.body.newPassword)) {
+      return res.status(400).json({
+        message: `New password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`
+      });
     }
 
     user.passwordHash = await argon2.hash(req.body.newPassword);
@@ -433,8 +453,10 @@ export async function activateAccount(req: Request, res: Response) {
   if (!token) {
     return res.status(400).json({ message: 'Token mancante' });
   }
-  if (!password || password.length < 8) {
-    return res.status(400).json({ message: 'La password deve essere di almeno 8 caratteri' });
+  if (!isValidPassword(password)) {
+    return res.status(400).json({
+      message: `La password deve essere tra ${MIN_PASSWORD_LENGTH} e ${MAX_PASSWORD_LENGTH} caratteri`
+    });
   }
 
   const user = await UserModel.findOne({

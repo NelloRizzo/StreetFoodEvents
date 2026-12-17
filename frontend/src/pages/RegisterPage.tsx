@@ -110,8 +110,9 @@ export function RegisterPage() {
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimo 8 caratteri"
-                minLength={8}
+                placeholder="Minimo 12 caratteri"
+                minLength={12}
+                maxLength={128}
                 required
               />
             </div>
