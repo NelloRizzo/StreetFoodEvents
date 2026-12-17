@@ -34,3 +34,10 @@ export const authActivateLimiter = createAuthLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 20
 });
+
+// SEC-12: a public resend endpoint can be abused for mail bombing even though
+// its response is generic, so it gets its own tighter limit.
+export const authResendLimiter = createAuthLimiter({
+  windowMs: 60 * 60 * 1000,
+  limit: 5
+});

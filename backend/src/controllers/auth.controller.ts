@@ -11,7 +11,8 @@ import { UserModel } from '../models/user.model';
 import { UserRoleModel } from '../models/user-role.model';
 import { UserStationModel } from '../models/user-station.model';
 import { deleteImage } from '../services/cloudinary-upload.service';
-import { hashActivationToken } from '../utils/activation-token';
+import { sendActivationEmail } from '../services/email.service';
+import { generateActivationToken, hashActivationToken } from '../utils/activation-token';
 import {
   isValidPassword,
   MAX_PASSWORD_LENGTH,
@@ -74,27 +75,26 @@ async function toAuthUserResponse(user: {
   };
 }
 
+/**
+ * SEC-12 (D1/D3): public self-service registration creates a standard,
+ * unactivated account. No password is accepted here — it is chosen only after
+ * the email address has been confirmed, through the existing activation flow.
+ * No session is created and no role is ever assigned automatically.
+ */
 export async function register(req: Request, res: Response) {
   const firstName = typeof req.body.firstName === 'string' ? req.body.firstName.trim() : '';
   const lastName = typeof req.body.lastName === 'string' ? req.body.lastName.trim() : '';
   const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  const password = typeof req.body.password === 'string' ? req.body.password : '';
 
-  if (!firstName || !lastName || !email || !password) {
+  if (!firstName || !lastName || !email) {
     return res.status(400).json({
-      message: 'FirstName, lastName, email and password are required'
+      message: 'FirstName, lastName and email are required'
     });
   }
 
   if (!EMAIL_PATTERN.test(email)) {
     return res.status(400).json({
       message: 'Invalid email address'
-    });
-  }
-
-  if (!isValidPassword(password)) {
-    return res.status(400).json({
-      message: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`
     });
   }
 
@@ -106,47 +106,66 @@ export async function register(req: Request, res: Response) {
     });
   }
 
-  const passwordHash = await argon2.hash(password);
+  const { token, tokenHash, expiresAt } = generateActivationToken();
 
   const user = await UserModel.create({
     firstName,
     lastName,
     email,
-    passwordHash,
-    isActive: true,
-    lastLoginAt: new Date()
+    passwordHash: null,
+    isActive: false,
+    activationTokenHash: tokenHash,
+    activationTokenExpiresAt: expiresAt,
+    activatedAt: null
   });
 
-  const userCount = await UserModel.countDocuments();
-  if (userCount === 1) {
-    const platformAdminRole = await RoleModel.findOne({ slug: 'platform-admin', scope: 'platform' });
-    if (platformAdminRole) {
-      await UserRoleModel.create({
-        userId: user._id,
-        roleId: platformAdminRole._id,
-        assignedBy: user._id,
-        isActive: true
-      });
+  let emailSent = false;
+  try {
+    await sendActivationEmail(user.email, user.firstName, `${env.CLIENT_URL}/attiva/${token}`);
+    emailSent = true;
+  } catch {
+    emailSent = false;
+  }
+
+  // Fail closed: without a confirmed email the account cannot be used, so a
+  // failed delivery must not leave an unreachable account behind. The token is
+  // never returned to the anonymous caller (that would bypass email proof).
+  if (!emailSent) {
+    await UserModel.deleteOne({ _id: user._id });
+    return res.status(503).json({
+      message: 'Non è stato possibile inviare l\'email di conferma. Riprova più tardi.'
+    });
+  }
+
+  return res.status(202).json({ emailSent: true });
+}
+
+/**
+ * Public, rate-limited resend for accounts still waiting for confirmation.
+ * The response is deliberately identical whether or not such an account exists.
+ */
+export async function resendActivation(req: Request, res: Response) {
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const genericMessage = 'Se esiste un account non attivato con questa email, abbiamo inviato un nuovo link.';
+
+  const user = EMAIL_PATTERN.test(email)
+    ? await UserModel.findOne({ email, isActive: false, activatedAt: null })
+    : null;
+
+  if (user) {
+    const { token, tokenHash, expiresAt } = generateActivationToken();
+    user.activationTokenHash = tokenHash;
+    user.activationTokenExpiresAt = expiresAt;
+    await user.save();
+
+    try {
+      await sendActivationEmail(user.email, user.firstName, `${env.CLIENT_URL}/attiva/${token}`);
+    } catch {
+      // Never disclose delivery failures to an anonymous caller.
     }
   }
 
-  const sessionToken = generateSessionToken();
-  const expiresAt = getSessionExpiryDate();
-
-  await SessionModel.create({
-    userId: user._id,
-    tokenHash: hashSessionToken(sessionToken),
-    expiresAt,
-    lastActivityAt: new Date(),
-    userAgent: req.get('user-agent') ?? null,
-    ipAddress: req.ip ?? null
-  });
-
-  setSessionCookie(res, sessionToken, expiresAt);
-
-  return res.status(201).json({
-    user: await toAuthUserResponse(user)
-  });
+  return res.status(200).json({ message: genericMessage });
 }
 
 export async function login(req: Request, res: Response) {
@@ -169,18 +188,10 @@ export async function login(req: Request, res: Response) {
     return res.status(401).json({ message: 'Invalid credentials' });
   }
 
-  // Invited accounts have no password yet: keep the distinct "not activated"
-  // message documented for the invite flow, but only after the hash check.
-  if (!user.passwordHash) {
-    if (!user.activatedAt) {
-      return res.status(403).json({
-        message: 'Account non ancora attivato: controlla la tua email e segui il link di attivazione'
-      });
-    }
-    return res.status(403).json({ message: 'Account disattivato' });
-  }
-
-  if (!isPasswordValid) {
+  // Unactivated accounts have no password yet (both invites and SEC-12 self
+  // registrations). Any password must give the same 401 as an unknown email,
+  // otherwise login becomes an oracle for registered-but-unconfirmed addresses.
+  if (!user.passwordHash || !isPasswordValid) {
     return res.status(401).json({ message: 'Invalid credentials' });
   }
 

@@ -96,7 +96,7 @@ describe('Integration: user invitation and activation', () => {
         expect(dup.status).toBe(409);
     });
 
-    it('blocks login until activation, then activates and allows login', async () => {
+    it('blocks login until activation without disclosing the account, then activates and allows login', async () => {
         app = createTestApp();
         const cookie = await createPlatformAdmin();
 
@@ -107,11 +107,17 @@ describe('Integration: user invitation and activation', () => {
         const activationUrl: string = created.body.activationUrl;
         const token = activationUrl.split('/attiva/')[1];
 
+        // SEC-12: an unactivated account must not be distinguishable from an
+        // unknown email, even for the invite flow.
         const blocked = await request(app)
             .post('/api/auth/login')
             .send({ email: 'luigi@test.com', password: 'MiaPassword1!' });
-        expect(blocked.status).toBe(403);
-        expect(blocked.body.message).toContain('non ancora attivato');
+        const unknown = await request(app)
+            .post('/api/auth/login')
+            .send({ email: 'sconosciuto@test.com', password: 'MiaPassword1!' });
+        expect(blocked.status).toBe(401);
+        expect(blocked.body.message).toBe('Invalid credentials');
+        expect(blocked.body.message).toBe(unknown.body.message);
 
         const weak = await request(app)
             .post('/api/auth/activate')

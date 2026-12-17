@@ -1,20 +1,20 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 
 import { useAuth } from '../features/auth/auth-context'
-import { isCustomersPwa } from '../lib/app-mode'
+import { apiRequest } from '../lib/api'
 import styles from './LoginPage.module.scss'
 
 export function RegisterPage() {
-  const navigate = useNavigate()
   const { register } = useAuth()
 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [registeredEmail, setRegisteredEmail] = useState('')
+  const [resendStatus, setResendStatus] = useState<'idle' | 'sending' | 'sent'>('idle')
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -22,14 +22,28 @@ export function RegisterPage() {
     setIsSubmitting(true)
 
     try {
-      await register({ firstName, lastName, email, password })
-      /* Nella PWA clienti la dashboard operatore non esiste: dopo la
-         registrazione si atterra sul profilo utente classico. */
-      navigate(isCustomersPwa() ? '/profilo' : '/dashboard', { replace: true })
+      await register({ firstName, lastName, email })
+      /* SEC-12: nessuna sessione e nessun accesso immediato. Si resta in pagina
+         con l'indicazione di controllare la email per confermare l'indirizzo. */
+      setRegisteredEmail(email.trim().toLowerCase())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registrazione non riuscita')
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  const handleResend = async () => {
+    setResendStatus('sending')
+    try {
+      await apiRequest('/auth/resend-activation', {
+        method: 'POST',
+        bodyJson: { email: registeredEmail },
+      })
+      setResendStatus('sent')
+    } catch {
+      setError('Non è stato possibile reinviare il link. Riprova più tardi.')
+      setResendStatus('idle')
     }
   }
 
@@ -38,23 +52,23 @@ export function RegisterPage() {
       <div className={`page-shell ${styles.layout}`}>
         <section className={styles.panel}>
           <span className="eyebrow">Registrazione</span>
-          <h1 className={styles.panelTitle}>Crea il tuo account operatore.</h1>
+          <h1 className={styles.panelTitle}>Crea il tuo account.</h1>
           <p className={styles.panelCopy}>
-            Registrati per accedere alla dashboard e gestire eventi, stand,
-            ordini e wallet della moneta interna.
+            Registrati per salvare il tuo profilo. L&apos;accesso diventa disponibile
+            dopo la conferma dell&apos;indirizzo email.
           </p>
           <ul className={styles.bulletList}>
             <li>
-              <strong>Accesso immediato</strong>
-              <span>Dopo la registrazione entri subito nella dashboard.</span>
+              <strong>Conferma email</strong>
+              <span>Il link nella email ti permette di scegliere la password e attivare l&apos;account.</span>
+            </li>
+            <li>
+              <strong>Account standard</strong>
+              <span>La registrazione non assegna ruoli operativi: per gestire eventi serve un invito.</span>
             </li>
             <li>
               <strong>Dati personali</strong>
               <span>Nome, cognome ed email necessari per il profilo.</span>
-            </li>
-            <li>
-              <strong>Sessione sicura</strong>
-              <span>Autenticazione tramite cookie protetto e sessione server-side.</span>
             </li>
           </ul>
         </section>
@@ -65,69 +79,80 @@ export function RegisterPage() {
             <p>Compila i campi per registrarti.</p>
           </div>
 
-          <form className={styles.form} onSubmit={handleSubmit}>
-            <div className={styles.fieldRow}>
+          {registeredEmail ? (
+            <div className={styles.notice} role="status">
+              <p>
+                <strong>Controlla la tua email.</strong> Abbiamo inviato un link di conferma
+                a <strong>{registeredEmail}</strong>. Segui il link per scegliere la password
+                e attivare l&apos;account: senza conferma non è possibile accedere.
+              </p>
+              <button
+                className={styles.secondaryBtn}
+                type="button"
+                onClick={handleResend}
+                disabled={resendStatus === 'sending' || resendStatus === 'sent'}
+              >
+                {resendStatus === 'sent'
+                  ? 'Link reinviato'
+                  : resendStatus === 'sending'
+                    ? 'Invio in corso...'
+                    : 'Invia di nuovo il link'}
+              </button>
+              <p className={styles.error}>{error}</p>
+            </div>
+          ) : (
+            <form className={styles.form} onSubmit={handleSubmit}>
+              <div className={styles.fieldRow}>
+                <div className={styles.field}>
+                  <label htmlFor="firstName">Nome *</label>
+                  <input
+                    id="firstName"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    placeholder="Mario"
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label htmlFor="lastName">Cognome *</label>
+                  <input
+                    id="lastName"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    placeholder="Rossi"
+                    required
+                  />
+                </div>
+              </div>
+
               <div className={styles.field}>
-                <label htmlFor="firstName">Nome *</label>
+                <label htmlFor="email">Email *</label>
                 <input
-                  id="firstName"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="Mario"
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="mario.rossi@esempio.it"
                   required
                 />
               </div>
-              <div className={styles.field}>
-                <label htmlFor="lastName">Cognome *</label>
-                <input
-                  id="lastName"
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  placeholder="Rossi"
-                  required
-                />
-              </div>
-            </div>
 
-            <div className={styles.field}>
-              <label htmlFor="email">Email *</label>
-              <input
-                id="email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="mario.rossi@esempio.it"
-                required
-              />
-            </div>
+              <p className={styles.error}>{error}</p>
 
-            <div className={styles.field}>
-              <label htmlFor="password">Password *</label>
-              <input
-                id="password"
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimo 12 caratteri"
-                minLength={12}
-                maxLength={128}
-                required
-              />
-            </div>
-
-            <p className={styles.error}>{error}</p>
-
-            <button className={styles.submit} type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Registrazione in corso...' : 'Registrati'}
-            </button>
-          </form>
+              <button className={styles.submit} type="submit" disabled={isSubmitting}>
+                {isSubmitting ? 'Registrazione in corso...' : 'Registrati'}
+              </button>
+            </form>
+          )}
 
           <p className={styles.switchLink}>
             Hai già un account?{' '}
             <Link to="/login">Accedi</Link>
           </p>
+          <Link className="back-link" to="/">
+            Torna alla Home
+          </Link>
         </section>
       </div>
     </div>

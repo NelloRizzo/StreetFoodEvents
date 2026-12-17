@@ -25,9 +25,11 @@ type LoginInput = {
   password: string
 }
 
-type RegisterInput = LoginInput & {
+/* SEC-12: la password si sceglie solo dopo la conferma email, nella pagina /attiva/:token. */
+type RegisterInput = {
   firstName: string
   lastName: string
+  email: string
 }
 
 type AuthContextValue = {
@@ -74,12 +76,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }
 
   const register = async (input: RegisterInput) => {
-    const response = await apiRequest<{ user: AuthUser }>('/auth/register', {
+    // Nessuna sessione: il register crea un account inattivo, la risposta
+    // non contiene un utente autenticato.
+    await apiRequest<{ emailSent: boolean }>('/auth/register', {
       method: 'POST',
       bodyJson: input,
     })
-
-    setUser(response.user)
   }
 
   const logout = async () => {

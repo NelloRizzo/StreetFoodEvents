@@ -95,11 +95,13 @@ Express + Mongoose + argon2 session auth (httpOnly cookie). ESM, TypeScript, Nod
 ### API routes — Auth & utenti
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| POST | `/api/auth/activate` | no | Attiva account su invito: body `{ token, password }` (≥8), imposta passwordHash (argon2) + isActive, invalida il token |
+| POST | `/api/auth/activate` | no | Attiva account su invito: body `{ token, password }` (12–128 caratteri, policy SEC-13), imposta passwordHash (argon2) + isActive, invalida il token |
+| POST | `/api/auth/register` | no | Registrazione self-service SEC-12 (D1/D3): body `{ firstName, lastName, email }` — **niente password** (si sceglie dopo la conferma email via `/attiva/:token`), **nessuna sessione, nessun ruolo** (rimosso il bootstrap «primo utente = platform-admin»: il primo admin nasce da `npm run bootstrap:admin` o `reset:database`). Crea utente inattivo senza password + token attivazione ed invia email; `202 { emailSent: true }`, `409` se l'email esiste. **Fail-closed**: se l'email non può essere inviata (Brevo assente/giù) l'utente appena creato viene cancellato → `503`; il token non viene MAI restituito al chiamante anonimo |
+| POST | `/api/auth/resend-activation` | no | Reinvio link di conferma (SEC-12, limiter dedicato 5/h): risposta `200` con messaggio generico **identico** anche per email inesistente o già attivata; ruota il token solo per account `isActive: false` mai attivati; gli errori di invio sono ingoiati (niente oracolo) |
 | POST | `/api/users` | auth | SOLO invito: niente password — crea utente inattivo con token attivazione (SHA-256, 7 giorni) e invia email `${CLIENT_URL}/attiva/:token`; se Brevo non configurata → 201 con `emailSent: false` + `activationUrl` |
 | POST | `/api/users/:userId/resend-invite` | auth | Rigenera token attivazione e reinvia email (400 se già attivato) |
 
-Login: utente inattivo o senza password → 403 con messaggio distinto ("non ancora attivato" vs "disattivato"). `passwordHash` è nullable.
+Login: nessun oracolo di enumerazione (SEC-12/13) — email sconosciuta, password errata e **account senza password non ancora attivato** (invito o auto-registrazione SEC-12) danno tutti `401 Invalid credentials`, con verifica Argon2 sempre eseguita (hash dummy per le email inesistenti). La `403` «Account disattivato» scatta solo con password corretta su account con `isActive: false`. `passwordHash` è nullable.
 
 ### API routes — Events
 | Method | Route | Auth | Description |

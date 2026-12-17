@@ -16,21 +16,20 @@ describe('SEC-13 password policy and uniform auth messages', () => {
     expect(isValidPassword('x'.repeat(129))).toBe(false);
   });
 
-  it('rejects a short password and an invalid email at registration', async () => {
-    const short = await request(app).post('/api/auth/register').send({
-      firstName: 'Sec',
+  it('rejects missing identity fields and an invalid email at registration', async () => {
+    // SEC-12: the password is no longer collected at registration — it is
+    // chosen after email confirmation. Password policy applies at activation.
+    const missing = await request(app).post('/api/auth/register').send({
+      firstName: '',
       lastName: 'Test',
-      email: `sec-short-${Date.now()}@test.com`,
-      password: 'Short123!'
+      email: `sec-missing-${Date.now()}@test.com`
     });
-    expect(short.status).toBe(400);
-    expect(short.body.message).toMatch(/between 12 and 128/i);
+    expect(missing.status).toBe(400);
 
     const badEmail = await request(app).post('/api/auth/register').send({
       firstName: 'Sec',
       lastName: 'Test',
-      email: 'not-an-email',
-      password: 'Password123!'
+      email: 'not-an-email'
     });
     expect(badEmail.status).toBe(400);
     expect(badEmail.body.message).toMatch(/email/i);

@@ -1,13 +1,14 @@
 import { Router } from 'express';
 
-import { activateAccount, getMyRoles, getMyStands, login, logout, me, meQrCode, register, updateMe } from '../controllers/auth.controller';
+import { activateAccount, getMyRoles, getMyStands, login, logout, me, meQrCode, register, resendActivation, updateMe } from '../controllers/auth.controller';
 import { authMiddleware } from '../middlewares/auth.middleware';
-import { authActivateLimiter, authLoginLimiter, authRegisterLimiter } from '../middlewares/rate-limit.middleware';
+import { authActivateLimiter, authLoginLimiter, authRegisterLimiter, authResendLimiter } from '../middlewares/rate-limit.middleware';
 import { asyncHandler } from '../utils/async-handler';
 
 export const authRouter = Router();
 
 authRouter.post('/register', authRegisterLimiter, asyncHandler(register));
+authRouter.post('/resend-activation', authResendLimiter, asyncHandler(resendActivation));
 authRouter.post('/activate', authActivateLimiter, asyncHandler(activateAccount));
 authRouter.post('/login', authLoginLimiter, asyncHandler(login));
 authRouter.post('/logout', asyncHandler(authMiddleware), asyncHandler(logout));
