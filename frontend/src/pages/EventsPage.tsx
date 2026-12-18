@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { useAuth } from '../features/auth/auth-context'
 import { apiRequest } from '../lib/api'
+import { publicAppPath } from '../lib/public-app-path'
 import { fetchFavorites, createFavorite, deleteFavorite } from '../lib/favorites'
 import { MONTH_LABELS, paginate, startYearMonth } from '../lib/list-nav'
 import { type UploadedDocument, type UploadedImage } from '../lib/upload'
@@ -1567,7 +1568,7 @@ export function EventsPage() {
                 {ev.shortDescription && <span className={styles.cardDesc} dangerouslySetInnerHTML={{ __html: ev.shortDescription }} />}
               </div>
               <div className={styles.cardActions}>
-                <a className={styles.textBtn} href={`/events/${ev.id}`} target="_blank" rel="noopener noreferrer">
+                <a className={styles.textBtn} href={publicAppPath(`/events/${ev.id}`)} target="_blank" rel="noopener noreferrer">
                   Pagina pubblica
                 </a>
                 <button

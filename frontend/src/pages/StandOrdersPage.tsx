@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
+import { publicAppPath } from '../lib/public-app-path'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { CurrencyDisplay } from '../components/CurrencyDisplay'
 import type { UploadedImage } from '../lib/upload'
@@ -205,7 +206,7 @@ export function StandOrdersPage() {
             {urlEventId && (
               <Link
                 className={styles.secondaryBtn}
-                to={`/events/${urlEventId}/stands/${standId}/ordersqueue`}
+                to={publicAppPath(`/events/${urlEventId}/stands/${standId}/ordersqueue`)}
                 target="_blank"
                 rel="noopener noreferrer"
               >

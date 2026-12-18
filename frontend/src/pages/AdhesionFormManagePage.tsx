@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
+import { publicAppPath } from '../lib/public-app-path'
 import { RichEditor } from '../components/RichEditor'
 import { ConfirmModal } from '../components/ConfirmModal'
 import styles from './AdhesionFormManagePage.module.scss'
@@ -153,7 +154,7 @@ export function AdhesionFormManagePage() {
           </div>
           <div className={styles.headerActions}>
             {item && (
-              <Link className={styles.ghostBtn} to={`/events/${eventId}/adhesion-form`} target="_blank" rel="noopener noreferrer">
+              <Link className={styles.ghostBtn} to={publicAppPath(`/events/${eventId}/adhesion-form`)} target="_blank" rel="noopener noreferrer">
                 Apri versione pubblica
               </Link>
             )}

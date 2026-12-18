@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../features/auth/auth-context'
 import { useAdminEvent } from './AdminEventContext'
 import { apiRequest } from '../lib/api'
+import { publicAppPath } from '../lib/public-app-path'
 import { Avatar } from '../components/Avatar'
 import styles from './AdminTopBar.module.scss'
 
@@ -167,7 +168,7 @@ export function AdminTopBar({ onMenuToggle, trackingEnabled, onToggleTracking }:
 
   const eventCrumb = breadcrumbs.find((c) => c.kind === 'event')
   const eventId = eventCrumb?.segment ?? selectedEventId
-  const publicHref = eventId ? `/events/${eventId}` : '/'
+  const publicHref = publicAppPath(eventId ? `/events/${eventId}` : '/')
 
   return (
     <header className={styles.topbar}>

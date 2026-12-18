@@ -25,6 +25,7 @@ import { PublicGalleryPage } from './pages/PublicGalleryPage'
 import { SlideshowPage } from './pages/SlideshowPage'
 import { FramesPage } from './pages/FramesPage'
 import { FlyerPage } from './pages/FlyerPage'
+import { EventFlyerPage } from './pages/EventFlyerPage'
 import { ReceiptPage } from './pages/ReceiptPage'
 import { TrackOrderPage } from './pages/TrackOrderPage'
 import { PrivacyPage } from './pages/PrivacyPage'
@@ -67,6 +68,11 @@ export const customerRouter = createBrowserRouter(
         { path: 'events/:eventId/mappa', element: <EventMapPage /> },
         { path: 'events/:eventId/pois/:poiId', element: <PoiDetailPage /> },
         { path: 'events/:eventId/stands/:standId', element: <EventStandMenuPage /> },
+        /* Alias degli stessi path del sito operatore: i link generati dall'area
+           admin (/events/<id>/stands/<stand>/...) devono continuare a funzionare
+           quando aprono questa build, che ha il fallback SPA su Render. */
+        { path: 'events/:eventId/stands/:standId/ordersqueue', element: <StandDisplayPage /> },
+        { path: 'events/:eventId/stands/:standId/review', element: <StandReviewPage /> },
         { path: 'stands/:standId', element: <StandDetailPage /> },
         { path: 'stands/:standId/display', element: <StandDisplayPage /> },
         { path: 'stands/:standId/review', element: <StandReviewPage /> },
@@ -86,6 +92,7 @@ export const customerRouter = createBrowserRouter(
         { path: 'events/:eventId/galleria', element: <Navigate to="gallery" replace /> },
         { path: 'gallery/:eventId', element: <LegacyGalleryRedirect /> },
         { path: 'events/:eventId/slideshow', element: <SlideshowPage /> },
+        { path: 'events/:eventId/flyer', element: <EventFlyerPage /> },
         { path: 'frames', element: <FramesPage /> },
         { path: 'flyer/:eventId', element: <FlyerPage /> },
         { path: 'receipt/:orderId', element: <ReceiptPage /> },
@@ -97,6 +104,7 @@ export const customerRouter = createBrowserRouter(
     },
 
     /* Standalone routes (no layout) */
+    { path: '/flyer', element: <FlyerPage /> },
     { path: '/orders/station/:stationId', element: <StationQueuePage /> },
     { path: '/events/:eventId/stands/:standId/tracking', element: <StandTrackingPage /> },
     /* Link annidato (evento + stand): va messo PRIMA di quello semplice, che ha

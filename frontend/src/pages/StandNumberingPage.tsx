@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
+import { publicAppPath } from '../lib/public-app-path'
 import { useAuth } from '../features/auth/auth-context'
 import styles from './EventDetailPage.module.scss'
 
@@ -137,8 +138,10 @@ export function StandNumberingPage() {
               const index = sortedStands.indexOf(stand)
               return (
                 <div key={stand.id} className={styles.standCardRow}>
-                  <Link
-                    to={`/events/${eventId}/stands/${stand.id}`}
+                  <a
+                    href={publicAppPath(`/events/${eventId}/stands/${stand.id}`)}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className={styles.standCard}
                   >
                     <div className={styles.standBody}>
@@ -150,7 +153,7 @@ export function StandNumberingPage() {
                         {STAND_TYPE_EMOJIS[stand.type ?? 'food']} {STAND_TYPE_LABELS[stand.type ?? 'food']}
                       </span>
                     </div>
-                  </Link>
+                  </a>
                   <div className={styles.reorderBtns}>
                     <label className={styles.standMapToggle} title="Mostra/nascondi lo stand nella mappa dell'evento">
                       <input

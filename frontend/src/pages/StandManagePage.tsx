@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
 import { isEventFinished, isEventOngoing, notStartedMessage } from '../lib/eventSchedule'
+import { publicAppPath } from '../lib/public-app-path'
 import { useAuth } from '../features/auth/auth-context'
 import { useAdminEvent } from '../layouts/AdminEventContext'
 import { QRCodeDownload } from '../components/QRCodeDownload'
@@ -211,7 +212,7 @@ export function StandManagePage() {
             {selectedEventId && eventOngoing && (
               <a
                 className={manageStyles.actionCard}
-                href={`/events/${selectedEventId}/stands/${standId}/ordersqueue`}
+                href={publicAppPath(`/events/${selectedEventId}/stands/${standId}/ordersqueue`)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -224,7 +225,7 @@ export function StandManagePage() {
             {selectedEventId && eventOngoing && (
               <a
                 className={manageStyles.actionCard}
-                href={`/events/${selectedEventId}/stands/${standId}/tracking`}
+                href={publicAppPath(`/events/${selectedEventId}/stands/${standId}/tracking`)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -244,7 +245,7 @@ export function StandManagePage() {
             {selectedStations.length >= 2 && (
               <a
                 className={manageStyles.combinedQueueLink}
-                href={`/orders/station/${selectedStations[0]}?stations=${selectedStations.join(',')}${selectedEventId ? `&eventId=${selectedEventId}` : ''}`}
+                href={publicAppPath(`/orders/station/${selectedStations[0]}?stations=${selectedStations.join(',')}${selectedEventId ? `&eventId=${selectedEventId}` : ''}`)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -264,7 +265,7 @@ export function StandManagePage() {
                 />
                 <a
                   className={manageStyles.stationLink}
-                  href={`/orders/station/${st.id}${selectedEventId ? `?eventId=${selectedEventId}` : ''}`}
+                  href={publicAppPath(`/orders/station/${st.id}${selectedEventId ? `?eventId=${selectedEventId}` : ''}`)}
                   target="_blank"
                   rel="noopener noreferrer"
                 >

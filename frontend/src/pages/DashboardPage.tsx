@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { useAuth } from '../features/auth/auth-context'
 import { apiRequest } from '../lib/api'
+import { publicAppPath } from '../lib/public-app-path'
 import type { UploadedImage } from '../lib/upload'
 import { CurrencyDisplay, isBareCurrencySymbol } from '../components/CurrencyDisplay'
 import styles from './DashboardPage.module.scss'
@@ -170,7 +171,12 @@ export function DashboardPage() {
                     </span>
                   )}
 
-                  <Link className={styles.eventLink} to={`/events/${event.id}`}>
+                  <Link
+                    className={styles.eventLink}
+                    to={publicAppPath(`/events/${event.id}`)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
                     Vedi evento
                   </Link>
                 </div>

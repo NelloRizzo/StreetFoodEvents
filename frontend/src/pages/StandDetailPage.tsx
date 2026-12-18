@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
+import { publicAppPath } from '../lib/public-app-path'
 import { useEventTheme } from '../features/theme/useEventTheme'
 import { useAdminEvent } from '../layouts/AdminEventContext'
 import { fetchFavorites, createFavorite, deleteFavorite } from '../lib/favorites'
@@ -428,7 +429,14 @@ export function StandDetailPage() {
                   </div>
                 ) : (
                   <>
-                    <Link className={styles.stationName} to={`/orders/station/${station.id}`}>{station.name}</Link>
+                    <Link
+                      className={styles.stationName}
+                      to={publicAppPath(`/orders/station/${station.id}${selectedEventId ? `?eventId=${selectedEventId}` : ''}`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {station.name}
+                    </Link>
                     <div className={styles.stationActions}>
                       {sortedStations.length > 1 && (
                         <div className={styles.reorderBtns}>

@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../features/auth/auth-context'
+import { publicAppPath } from '../lib/public-app-path'
 import { useAdminEvent } from './AdminEventContext'
 import { Avatar } from '../components/Avatar'
 import styles from './AdminSidebar.module.scss'
@@ -173,7 +174,7 @@ export function AdminSidebar({ isMobileOpen, onMobileClose, onSelectEvent }: Adm
             ? [
               { label: 'Galleria media', to: `${basePath}/gallery`, icon: '\u{1F5BC}' } as SidebarItem,
               { label: 'Contest fotografici', to: `${basePath}/photo-contests`, icon: '\u{1F3C6}' } as SidebarItem,
-              { label: 'Slideshow', to: `/events/${selectedEvent!.id}/slideshow`, external: true, icon: '\u{1F39E}' } as SidebarItem,
+              { label: 'Slideshow', to: publicAppPath(`/events/${selectedEvent!.id}/slideshow`), external: true, icon: '\u{1F39E}' } as SidebarItem,
             ]
             : []),
           ...(isPlatformAdmin || canManagePhotos
@@ -194,8 +195,8 @@ export function AdminSidebar({ isMobileOpen, onMobileClose, onSelectEvent }: Adm
           { label: 'Contratti d\'uso', to: '/admin/usage-contracts', icon: '\u{1F4C4}' },
           { label: 'Documenti', to: '/admin/documents', icon: '\u{1F4C4}' },
           { label: 'Estrazioni', to: '/admin/draws', icon: '\u{1F3B2}' },
-          { label: 'Guide', to: '/guide/event-cashier', icon: '\u{1F4D6}' },
-          { label: 'Volantino', to: '/flyer', icon: '\u{1F4E2}' },
+          { label: 'Guide', to: publicAppPath('/guide/event-cashier'), external: true, icon: '\u{1F4D6}' } as SidebarItem,
+          { label: 'Volantino', to: publicAppPath('/flyer'), external: true, icon: '\u{1F4E2}' } as SidebarItem,
         ],
       } as SidebarSection]
       : []),
@@ -317,13 +318,15 @@ export function AdminSidebar({ isMobileOpen, onMobileClose, onSelectEvent }: Adm
                 {user ? `${user.firstName} ${user.lastName}` : ''}
               </span>
               <span className={styles.userDropdownEmail}>{user?.email}</span>
-              <NavLink
+              <a
                 className={styles.userDropdownAction}
-                to={selectedEventId ? `/events/${selectedEventId}` : '/'}
+                href={publicAppPath(selectedEventId ? `/events/${selectedEventId}` : '/')}
+                target="_blank"
+                rel="noopener noreferrer"
                 onClick={onMobileClose}
               >
                 {selectedEventId ? 'Pagina pubblica evento' : 'Modalità pubblica (nessun evento selezionato)'}
-              </NavLink>
+              </a>
               <button
                 type="button"
                 className={styles.userDropdownAction}

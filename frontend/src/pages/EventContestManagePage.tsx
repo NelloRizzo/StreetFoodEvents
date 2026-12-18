@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
+import { publicAppPath } from '../lib/public-app-path'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { QRCodeDownload } from '../components/QRCodeDownload'
 import { useAuth } from '../features/auth/auth-context'
@@ -173,9 +174,15 @@ export function EventContestManagePage() {
           Contest <span className={styles.count}>{contests.length}</span>
         </h2>
 
-        <Link to={`/events/${eventId}/contests`} className={styles.actionBtn} style={{ marginBottom: '0.5rem', display: 'inline-block' }}>
+        <a
+          href={publicAppPath(`/events/${eventId}/contests`)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={styles.actionBtn}
+          style={{ marginBottom: '0.5rem', display: 'inline-block' }}
+        >
           Vedi contest pubblici
-        </Link>
+        </a>
         <QRCodeDownload apiPath={`/events/${eventId}/contests-qrcode`} purpose="qr-contest" eventName={eventName} eventId={eventId} />
 
         {/* Contest POI management */}
