@@ -267,10 +267,30 @@ describe('Integration: event photos with videos', () => {
         expect(res.body.item.sequenceNumber).toBe(2);
     });
 
-    it('deletes a single video using video resource type', async () => {
+    it('rejects single photo delete for an authenticated user without a management role', async () => {
         app = createTestApp();
         const event = await createEvent();
         const { sessionToken } = await createAuthSession();
+
+        const created = await request(app)
+            .post(`/api/events/${event._id}/photos`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .attach('image', Buffer.from('fake-image'), { filename: 'photo.jpg', contentType: 'image/jpeg' });
+
+        deleteImageMock.mockClear();
+        const res = await request(app)
+            .delete(`/api/events/${event._id}/photos/${created.body.item.id}`)
+            .set('Cookie', `sid=${sessionToken}`);
+
+        expect(res.status).toBe(403);
+        expect(deleteImageMock).not.toHaveBeenCalled();
+    });
+
+    it('deletes a single video using video resource type', async () => {
+        app = createTestApp();
+        const event = await createEvent();
+        const { user, sessionToken } = await createAuthSession();
+        await assignRole(user._id.toString(), 'photo-admin', 'event', event._id.toString());
 
         const created = await request(app)
             .post(`/api/events/${event._id}/photos`)

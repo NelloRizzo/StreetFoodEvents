@@ -58,5 +58,6 @@ eventPhotosRouter.post(
 eventPhotosRouter.delete(
     '/:photoId',
     asyncHandler(authMiddleware),
+    asyncHandler(hasRole(['photo-admin', 'event-admin', 'platform-admin'], { eventParam: 'eventId' })),
     asyncHandler(deleteEventPhoto)
 );

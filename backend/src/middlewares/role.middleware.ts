@@ -10,6 +10,43 @@ type HasRoleOptions = {
     standParam?: string;
 };
 
+/**
+ * Gate "almeno un ruolo attivo assegnato" (SEC-21 D4): usato sulle scritture
+ * upload condivise da piu' strumenti admin, dove non esiste un evento nello
+ * path e non ha senso scegliere uno slug specifico.
+ *
+ * GOTCHA: non basta contare le righe in UserRole: una riga puo' avere `roleId`
+ * disattivato o populato a null (ruolo cancellato). Si populano i ruoli attivi
+ * e si verifica che ne resti almeno uno.
+ */
+export function hasAnyActiveRole() {
+    return async function hasAnyActiveRoleMiddleware(
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ) {
+        if (!req.user) {
+            return res.status(401).json({ message: 'Authentication required' });
+        }
+
+        /* `findOne` qui sarebbe sbagliato: se la prima assegnazione ha il ruolo
+         * disattivato ma la seconda e' attiva, l'utente DEVE passare. Si leggono
+         * tutte le assegnazioni attive e basta che ne sopravviva una con il
+         * ruolo ancora attivo (popolato a null se il ruolo e' stato cancellato). */
+        const assignments = await UserRoleModel.find({ userId: req.user.id, isActive: true }).populate({
+            path: 'roleId',
+            match: { isActive: true },
+            select: 'slug scope isActive'
+        });
+
+        if (!assignments.some((assignment) => Boolean(assignment.roleId))) {
+            return res.status(403).json({ message: 'Insufficient role' });
+        }
+
+        return next();
+    };
+}
+
 export function hasRole(
     roles: RoleInput,
     options: HasRoleOptions = {}
