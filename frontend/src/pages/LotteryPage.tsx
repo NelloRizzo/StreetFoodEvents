@@ -100,10 +100,13 @@ export function LotteryPage() {
 
   const myTickets = draw ? stored.filter((ticket) => ticket.drawId === draw.id) : []
   const drawnCode = draw?.drawnTicketCode ?? null
+  const registrationOpen = draw?.phase === 'registration'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!draw || submitting) return
+    /* Doppio controllo: il form sparisce in fase estrazione, ma una risposta
+       lenta o un doppio invio non deve riaprire le registrazioni. */
+    if (!draw || draw.phase !== 'registration' || submitting) return
     const code = draft.trim().toUpperCase()
     if (!code) {
       setFeedback({ kind: 'error', message: 'Inserisci il codice del tuo biglietto.' })
@@ -160,9 +163,9 @@ export function LotteryPage() {
         <span className="eyebrow">Lotteria</span>
         <h1 className={styles.title}>{draw ? draw.name : 'Registra il tuo biglietto'}</h1>
         <p className={styles.subtitle}>
-          Registra il codice del tuo biglietto per partecipare all&apos;estrazione. La
-          registrazione è anonima: ammette il cartoncino al sorteggio, il premio si ritira
-          allo stand con il biglietto originale.
+          {draw && !registrationOpen
+            ? 'Le registrazioni sono chiuse: i biglietti ammessi concorrono all’estrazione. Il premio si ritira allo stand con il biglietto originale.'
+            : 'Registra il codice del tuo biglietto per partecipare all’estrazione. La registrazione è anonima: ammette il cartoncino al sorteggio, il premio si ritira allo stand con il biglietto originale.'}
         </p>
         {draw && (
           <div className={styles.heroMeta}>
@@ -186,31 +189,40 @@ export function LotteryPage() {
         <>
           <section className={styles.card}>
             <h2 className={styles.cardTitle}>Il tuo biglietto</h2>
-            <p className={styles.cardText}>
-              Trovi il codice stampato sul cartoncino. Puoi registrarlo una volta sola: da quel
-              momento il biglietto entra nel sorteggio.
-            </p>
-            <form className={styles.form} onSubmit={handleSubmit}>
-              <label className={styles.field} htmlFor="lottery-code">
-                Codice biglietto
-              </label>
-              <div className={styles.inputRow}>
-                <input
-                  id="lottery-code"
-                  className={styles.input}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value.toUpperCase())}
-                  placeholder="Es. AB12"
-                  maxLength={64}
-                  autoComplete="off"
-                  inputMode="text"
-                  disabled={submitting}
-                />
-                <button className={styles.submitBtn} type="submit" disabled={submitting}>
-                  {submitting ? 'Registrazione...' : 'Registra biglietto'}
-                </button>
-              </div>
-            </form>
+            {registrationOpen ? (
+              <>
+                <p className={styles.cardText}>
+                  Trovi il codice stampato sul cartoncino. Puoi registrarlo una volta sola: da quel
+                  momento il biglietto entra nel sorteggio.
+                </p>
+                <form className={styles.form} onSubmit={handleSubmit}>
+                  <label className={styles.field} htmlFor="lottery-code">
+                    Codice biglietto
+                  </label>
+                  <div className={styles.inputRow}>
+                    <input
+                      id="lottery-code"
+                      className={styles.input}
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value.toUpperCase())}
+                      placeholder="Es. AB12"
+                      maxLength={64}
+                      autoComplete="off"
+                      inputMode="text"
+                      disabled={submitting}
+                    />
+                    <button className={styles.submitBtn} type="submit" disabled={submitting}>
+                      {submitting ? 'Registrazione...' : 'Registra biglietto'}
+                    </button>
+                  </div>
+                </form>
+              </>
+            ) : (
+              <p className={styles.cardText}>
+                Le registrazioni sono chiuse: non è più possibile aggiungere biglietti. Se hai già
+                registrato il tuo codice, resta in attesa dell&apos;estrazione qui sotto.
+              </p>
+            )}
             {feedback && (
               <p
                 className={`${styles.feedback} ${

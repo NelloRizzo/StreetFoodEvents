@@ -92,6 +92,7 @@ function toDrawResponse(draw: InstanceType<typeof TicketDrawModel>, counts: Draw
         name: draw.name,
         date: draw.date,
         isActive: draw.isActive,
+        phase: draw.phase ?? 'draw',
         drawnTicketId: draw.drawnTicketId ? String(draw.drawnTicketId) : null,
         drawnTicketCode: draw.drawnTicketCode,
         drawnAt: draw.drawnAt,
@@ -277,11 +278,13 @@ export async function getActiveDraw(_req: Request, res: Response) {
      * nell'estrazione e nel pannello admin; qui esce solo `drawnClaimed`,
      * così le pagine pubbliche possono dirlo senza mostrare il codice. */
     const claimed = Boolean(draw.drawnClaimedAt);
+    const phase = (draw.phase === 'registration') ? 'registration' : 'draw';
     return res.status(200).json({
         item: {
             id: draw._id.toString(),
             name: draw.name,
             date: draw.date,
+            phase,
             drawnTicketCode: claimed ? null : draw.drawnTicketCode,
             drawnAt: claimed ? null : draw.drawnAt,
             drawnScope: claimed ? null : draw.drawnScope,
@@ -325,6 +328,9 @@ export async function updateDraw(req: Request, res: Response) {
             return res.status(400).json({ message: 'Data non valida' });
         }
         draw.date = parsedDate.value;
+    }
+    if (req.body.phase === 'registration' || req.body.phase === 'draw') {
+        draw.phase = req.body.phase;
     }
     if (typeof req.body.isActive === 'boolean') {
         if (req.body.isActive) {
@@ -712,6 +718,14 @@ export async function registerTicket(req: Request, res: Response) {
         return res.status(404).json({
             code: 'no_active_draw',
             message: 'Nessuna lotteria attiva al momento.'
+        });
+    }
+    /* Fase 2 (estrazione): le registrazioni sono chiuse. Il default e' 'draw'
+     * per compatibilita' con estrazioni esistenti senza il campo phase. */
+    if ((draw.phase ?? 'draw') !== 'registration') {
+        return res.status(409).json({
+            code: 'registration_closed',
+            message: 'Le registrazioni sono chiuse: l\'estrazione è in corso o già avvenuta.'
         });
     }
 

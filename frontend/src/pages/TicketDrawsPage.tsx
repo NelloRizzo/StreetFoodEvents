@@ -277,6 +277,26 @@ export function TicketDrawsPage() {
     }
   }
 
+  const handleSetPhase = async (draw: TicketDraw, phase: 'registration' | 'draw') => {
+    try {
+      await updateDraw(draw.id, { phase })
+      await loadDraws()
+      if (phase === 'registration') {
+        showAlert(
+          'Registrazione aperta',
+          'Nella slideshow compare il QR per /lotteria e i visitatori possono registrare il proprio biglietto finché non chiudi la registrazione.',
+        )
+      } else {
+        showAlert(
+          'Registrazione chiusa',
+          'Le registrazioni sono chiuse: in slideshow si vede l\'attesa/estrazione e la pagina /lotteria non accetta più nuove registrazioni.',
+        )
+      }
+    } catch (error) {
+      showAlert('Errore', error instanceof Error ? error.message : 'Aggiornamento fase non riuscito.')
+    }
+  }
+
   const confirmDeleteDraw = async () => {
     if (!deleteDrawTarget) return
     try {
@@ -594,9 +614,18 @@ export function TicketDrawsPage() {
                   <span className={`${styles.badge} ${draw.isActive ? styles.badgeOn : styles.badgeOff}`}>
                     {draw.isActive ? 'Attiva in slideshow' : 'Non attiva'}
                   </span>
+                  <span className={`${styles.badge} ${draw.phase === 'registration' ? styles.badgeOn : styles.badgeOff}`}>
+                    {draw.phase === 'registration' ? 'Fase: registrazione' : 'Fase: estrazione'}
+                  </span>
                   <div className={styles.drawActions}>
                     <button className={styles.toggleBtn} onClick={() => handleActivateDraw(draw)}>
                       {draw.isActive ? 'Disattiva' : 'Attiva'}
+                    </button>
+                    <button className={styles.ghostBtn} onClick={() => handleSetPhase(draw, 'registration')} disabled={draw.phase === 'registration'}>
+                      Apri registrazione
+                    </button>
+                    <button className={styles.ghostBtn} onClick={() => handleSetPhase(draw, 'draw')} disabled={draw.phase === 'draw'}>
+                      Chiudi registrazione
                     </button>
                     <button className={styles.ghostBtn} onClick={() => openRenameDraw(draw)}>
                       Rinomina

@@ -14,6 +14,7 @@ const draw: TicketDraw = {
   id: 'd1',
   name: 'Lotteria di Natale',
   date: '2026-12-24T00:00:00.000Z',
+  phase: 'registration',
   isActive: true,
   drawnTicketId: null,
   drawnTicketCode: null,
@@ -133,6 +134,27 @@ describe('TicketDrawsPage', () => {
         expect.objectContaining({ search: '', filter: 'all', page: 1 }),
       ),
     )
+  })
+
+  it('apre e chiude la registrazione con i pulsanti di fase', async () => {
+    /* Il fixture e' in fase registrazione: si chiude e, dopo il ricaricamento
+       della lista, si riapre. Le due risposte simulate riproducono il giro
+       reale: la seconda vede la fase chiusa. */
+    fetchDraws
+      .mockResolvedValueOnce({ items: [draw] })
+      .mockResolvedValueOnce({ items: [{ ...draw, phase: 'draw' }] })
+    render(<TicketDrawsPage />)
+    await screen.findByText('AB12')
+
+    expect(screen.getByRole('button', { name: 'Apri registrazione' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Chiudi registrazione' }))
+    await waitFor(() => expect(updateDraw).toHaveBeenCalledWith('d1', { phase: 'draw' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Apri registrazione' })).toBeEnabled(),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apri registrazione' }))
+    await waitFor(() => expect(updateDraw).toHaveBeenCalledWith('d1', { phase: 'registration' }))
   })
 
   it('toglie dal gioco solo i biglietti selezionati', async () => {

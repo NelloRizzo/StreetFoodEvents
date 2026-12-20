@@ -48,6 +48,17 @@ const ticketDrawSchema = new Schema(
         drawnClaimedAt: {
             type: Date,
             default: null
+        },
+        /* Fase dell'estrazione intermedia (biglietti in gioco):
+         * - registration: il pubblico puo' registrare il proprio biglietto
+         *   (/lotteria, QR in slideshow) e la registrazione e' aperta;
+         * - draw: registrazione chiusa, si attende/si esegue l'estrazione.
+         * Attivabile piu' volte dall'admin. Default 'draw' = come prima
+         * (le estrazioni esistenti non riaprono la registrazione). */
+        phase: {
+            type: String,
+            enum: ['registration', 'draw'],
+            default: 'draw'
         }
     },
     {

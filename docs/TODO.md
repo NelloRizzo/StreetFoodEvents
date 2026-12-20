@@ -6,11 +6,6 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 
 ## Prossime Implementazioni
 
-- Estrazione in slideshow. Ogni estrazione intermedia (quella solo tra i bliglietti in gioco) ha due fasi attivabili da admin:
-  1. Fase 1: registrazione dei biglietti in gioco -> in slideshow deve essere presentata l'estrazione con la possibilità di inquadrare il qrcode per andare alla pagina in cui registrare il proprio biglietto (unitamente a quelli aggiunti da admin)
-  2. Fase 2: estrazione dei premi in cui non è più possibile registrare altri biglietti e si deve solo attendere che admin estragga i biglietti vincenti.
-  Le fasi sono attivabili da admin anche più volta
-
 ### Piano sicurezza (priorità) — ref. `docs/sicurezza/`
 Fonte: `docs/sicurezza/Checklist correzioni StreetFoodEvents.md` (verifica esterna 2026-12-16) + `docs/sicurezza/Rapporto backend e autenticazione StreetFoodEvents.md` (audit codice, commit `14b80e9`). Nessun codice modificato; solo piano. Stime: giorni/uomo (1 dev full-stack), includono test/verifica; parallelizzabile in 2 stream (backend sicurezza / frontend+contenuti) riducendo il calendario, non lo sforzo. **Nota Render**: `render.yaml` è stato **eliminato** (servizi gestiti manualmente, no Blueprint); redirect/rewrite/header/env/deploy hook si verificano/modificano nel **Render Dashboard**.
 

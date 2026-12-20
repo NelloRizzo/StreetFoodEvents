@@ -16,6 +16,7 @@ export type TicketDraw = {
   name: string
   date: string | null
   isActive: boolean
+  phase: DrawPhase
   drawnTicketId: string | null
   drawnTicketCode: string | null
   drawnAt: string | null
@@ -28,14 +29,17 @@ export type TicketDraw = {
 
 export type DrawScope = 'inPlay' | 'all'
 
+export type DrawPhase = 'registration' | 'draw'
+
 export type ActiveDraw = {
   id: string
   name: string
   date: string | null
+  phase: DrawPhase
   drawnTicketCode: string | null
   drawnAt: string | null
   drawnScope: DrawScope | null
-  /** True quando il premio è già stato ritirato: il codice non viene più mostrato. */
+  /** True quando il premio e' gia' stato ritirato: il codice non viene piu' mostrato. */
   drawnClaimed: boolean
   counts: DrawCounts
 }
@@ -86,7 +90,7 @@ export function createDraw(input: { name: string; date: string | null }) {
 
 export function updateDraw(
   drawId: string,
-  input: { name?: string; date?: string | null; isActive?: boolean },
+  input: { name?: string; date?: string | null; isActive?: boolean; phase?: DrawPhase },
 ) {
   return apiRequest<{ item: TicketDraw }>(`/draws/${drawId}`, { method: 'PATCH', bodyJson: input })
 }
@@ -195,4 +199,10 @@ export function registerDrawTicket(code: string) {
     method: 'POST',
     bodyJson: { code },
   })
+}
+
+
+/** QR pubblico della pagina /lotteria (usato dalla slideshow in fase registrazione). */
+export function fetchLotteryQrCode() {
+  return apiRequest<{ qrCode: string }>('/draws/lottery-qrcode')
 }

@@ -34,6 +34,9 @@ drawsRouter.get('/active', asyncHandler(getActiveDraw));
  * sorteggio) nell'estrazione attiva. Nessuna identita' richiesta. */
 drawsRouter.post('/register', asyncHandler(registerTicket));
 
+/* Pubblica: QR della pagina /lotteria, usato anche dalla slideshow in fase registrazione. */
+drawsRouter.get('/lottery-qrcode', asyncHandler(drawQrCode));
+
 /* QR della pagina pubblica /lotteria, stampato dal pannello admin. */
 drawsRouter.get(
     '/qrcode',

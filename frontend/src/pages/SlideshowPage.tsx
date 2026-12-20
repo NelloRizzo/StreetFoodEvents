@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
 import { apiRequest } from '../lib/api'
-import { fetchActiveDraw, type ActiveDraw } from '../lib/draws'
+import { fetchActiveDraw, fetchLotteryQrCode, type ActiveDraw } from '../lib/draws'
 import { useKeepAlive } from '../hooks/useKeepAlive'
 import { DrawReveal } from '../components/DrawReveal'
 import { useTrackingEnabled } from '../lib/tracking'
@@ -88,6 +88,7 @@ export function SlideshowPage() {
   const [adIndex, setAdIndex] = useState(0)
   const [draw, setDraw] = useState<ActiveDraw | null>(null)
   const [drawOpen, setDrawOpen] = useState(false)
+  const [lotteryQr, setLotteryQr] = useState<string | null>(null)
   const [contestRanks, setContestRanks] = useState<Map<string, number>>(new Map())
   const titleRef = useRef<HTMLInputElement>(null)
   const allRef = useRef<Photo[]>([])
@@ -96,6 +97,15 @@ export function SlideshowPage() {
      non deve far comparire il pannello da solo davanti al pubblico. */
   const drawnAtRef = useRef<string | null>(null)
   const drawBaselineReady = useRef(false)
+  const phaseRef = useRef<string | null>(null)
+  const phaseBaselineReady = useRef(false)
+  /* Primitivi derivati: gli effect di fase dipendono da questi, non dallo
+     oggetto `draw` (che cambia identità a ogni polling). La chiave comprende
+     l'id: attivare un'altra estrazione già in registrazione deve far comparire
+     il QR anche se la fase, da sola, non è cambiata. */
+  const drawPhase = draw?.phase ?? null
+  const drawId = draw?.id ?? null
+  const drawPhaseKey = drawId && drawPhase ? `${drawId}:${drawPhase}` : null
 
   const closeModal = useCallback(() => setSelectedPhoto(null), [])
 
@@ -247,6 +257,16 @@ export function SlideshowPage() {
     if (!draw) setDrawOpen(false)
   }, [draw])
 
+  /* QR pubblico della pagina /lotteria: serve solo in fase registrazione. */
+  useEffect(() => {
+    if (drawPhase !== 'registration' || lotteryQr) return
+    let cancelled = false
+    fetchLotteryQrCode()
+      .then((res) => { if (!cancelled) setLotteryQr(res.qrCode) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [drawId, drawPhase, lotteryQr])
+
   /* Un'estrazione nuova apre da sola il pannello: la slideshow è davanti al
      pubblico e spesso su un'altra macchina, dove nessuno preme nulla.
      `drawnAt` (non il codice) è il segnale: azzerare e re-estrarre lo stesso
@@ -264,6 +284,32 @@ export function SlideshowPage() {
       setDrawOpen(true)
     }
   }, [draw?.drawnAt])
+
+  /* Fase registrazione: apre il pannello e nasconde la pubblicità, così il QR
+     per /lotteria è subito visibile al pubblico. A differenza del biglietto già
+     estratto, una registrazione già aperta all'avvio DEVE essere mostrata: è
+     il motivo per cui la slideshow è accesa. Il baseline vale solo per non
+     riaprire il pannello a ogni polling della stessa fase. */
+  useEffect(() => {
+    if (!drawPhaseKey) return
+    const openForRegistration = drawPhase === 'registration'
+    if (!phaseBaselineReady.current) {
+      phaseBaselineReady.current = true
+      phaseRef.current = drawPhaseKey
+      if (openForRegistration) {
+        setAdOpen(false)
+        setDrawOpen(true)
+      }
+      return
+    }
+    if (drawPhaseKey !== phaseRef.current) {
+      phaseRef.current = drawPhaseKey
+      if (openForRegistration) {
+        setAdOpen(false)
+        setDrawOpen(true)
+      }
+    }
+  }, [drawPhaseKey, drawPhase])
 
   const hasPhotos = batch.length > 0
   const currentAd = ads.length > 0 ? ads[adIndex % ads.length]! : null
@@ -398,32 +444,56 @@ export function SlideshowPage() {
                   <span className={styles.drawKicker}>Estrazione</span>
                   <h2 className={styles.drawName}>{draw.name}</h2>
                   <span className={styles.drawDate}>{formatDrawDate(draw.date)}</span>
-                  <span className={styles.drawLabel}>
-                    {draw.drawnClaimed
-                      ? 'Biglietto estratto già ritirato'
-                      : draw.drawnTicketCode
-                        ? draw.drawnScope === 'all'
-                          ? 'Biglietto estratto tra tutti'
-                          : 'Biglietto estratto'
-                        : 'In attesa dell\'estrazione'}
-                  </span>
-                  {draw.drawnTicketCode ? (
-                    <DrawReveal
-                      code={draw.drawnTicketCode}
-                      active={drawOpen}
-                      speedMs={REVEAL_MS}
-                      className={styles.drawCode}
-                    />
+                  {draw.phase === 'registration' ? (
+                    <>
+                      <span className={styles.drawLabel}>Registrazione aperta</span>
+                      <p className={styles.drawWaiting}>
+                        Inquadra il QR e registra il tuo biglietto per partecipare
+                        all&apos;estrazione.
+                      </p>
+                      {lotteryQr ? (
+                        <img
+                          className={styles.drawQr}
+                          src={lotteryQr}
+                          alt="QR della pagina per registrare il biglietto"
+                        />
+                      ) : (
+                        <span className={styles.drawWaiting}>Caricamento QR...</span>
+                      )}
+                      <span className={styles.drawCounts}>
+                        {draw.counts.inPlay} biglietti già registrati
+                      </span>
+                    </>
                   ) : (
-                    <span className={styles.drawWaiting}>
-                      {draw.drawnClaimed
-                        ? 'Il biglietto estratto è già stato ritirato'
-                        : 'Il prossimo biglietto apparirà qui'}
-                    </span>
+                    <>
+                      <span className={styles.drawLabel}>
+                        {draw.drawnClaimed
+                          ? 'Biglietto estratto già ritirato'
+                          : draw.drawnTicketCode
+                            ? draw.drawnScope === 'all'
+                              ? 'Biglietto estratto tra tutti'
+                              : 'Biglietto estratto'
+                            : 'Registrazioni chiuse — in attesa dell\'estrazione'}
+                      </span>
+                      {draw.drawnTicketCode ? (
+                        <DrawReveal
+                          code={draw.drawnTicketCode}
+                          active={drawOpen}
+                          speedMs={REVEAL_MS}
+                          className={styles.drawCode}
+                        />
+                      ) : (
+                        <span className={styles.drawWaiting}>
+                          {draw.drawnClaimed
+                            ? 'Il biglietto estratto è già stato ritirato'
+                            : 'Il prossimo biglietto apparirà qui'}
+                        </span>
+                      )}
+                      <span className={styles.drawCounts}>
+                        {draw.counts.available} biglietti disponibili · {draw.counts.drawn} estratti
+                      </span>
+                    </>
                   )}
-                  <span className={styles.drawCounts}>
-                    {draw.counts.available} biglietti disponibili · {draw.counts.drawn} estratti
-                  </span>
                 </div>
               </>
             ) : (

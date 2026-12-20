@@ -13,6 +13,7 @@ const drawFixture: ActiveDraw = {
   id: 'd1',
   name: 'Lotteria di Natale',
   date: '2026-12-24T00:00:00.000Z',
+  phase: 'registration',
   drawnTicketCode: null,
   drawnAt: null,
   drawnScope: null,
@@ -116,6 +117,17 @@ describe('LotteryPage', () => {
 
     expect(await screen.findByText(/già stato ritirato/)).toBeInTheDocument()
     expect(screen.queryByText('Ultimo biglietto estratto')).toBeInTheDocument()
+  })
+
+  it('nasconde il form quando le registrazioni sono chiuse', async () => {
+    /* Fase 2: il visitatore può ancora vedere il proprio biglietto e l'esito,
+       ma la pagina non deve più accettare codici. */
+    fetchActiveDraw.mockResolvedValue({ item: { ...drawFixture, phase: 'draw' } })
+    await renderAndWait()
+
+    expect(screen.queryByLabelText('Codice biglietto')).toBeNull()
+    expect(screen.getByText(/non è più possibile aggiungere biglietti/)).toBeInTheDocument()
+    expect(registerDrawTicket).not.toHaveBeenCalled()
   })
 
   it('avvisa quando non c e una lotteria attiva', async () => {

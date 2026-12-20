@@ -366,7 +366,7 @@ describe('Integration: draws', () => {
 
     it('extracts among all tickets on request, locks the winner and reset keeps it out', async () => {
         const draw = await createDraw('Estrazione tra tutti');
-        await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });
+        await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true, phase: 'registration' });
         await DrawTicketModel.create([
             { drawId: draw._id, code: 'IN', inPlay: true },
             { drawId: draw._id, code: 'OUT', inPlay: false }
@@ -459,7 +459,7 @@ describe('Integration: draws', () => {
         /* Il blocco e' sul CODICE: reimportare gli stessi biglietti in una
          * nuova estrazione non li rimette in corsa. */
         const other = await createDraw('Edizione successiva');
-        await TicketDrawModel.updateOne({ _id: other._id }, { isActive: true });
+        await TicketDrawModel.updateOne({ _id: other._id }, { isActive: true, phase: 'registration' });
         await DrawTicketModel.create([
             { drawId: other._id, code: 'A1' },
             { drawId: other._id, code: 'B2' }
@@ -494,7 +494,7 @@ describe('Integration: draws', () => {
         await DrawTicketModel.create({ drawId: inactive._id, code: 'OLD1' });
 
         const active = await createDraw('Lotteria attiva');
-        await TicketDrawModel.updateOne({ _id: active._id }, { isActive: true });
+        await TicketDrawModel.updateOne({ _id: active._id }, { isActive: true, phase: 'registration' });
         await DrawTicketModel.create([
             { drawId: active._id, code: 'AB12' },
             { drawId: active._id, code: 'DRAWN', drawnAt: new Date() }
@@ -522,7 +522,7 @@ describe('Integration: draws', () => {
 
         /* Un codice di un'estrazione non attiva non esiste per il pubblico. */
         await TicketDrawModel.updateOne({ _id: active._id }, { isActive: false });
-        await TicketDrawModel.updateOne({ _id: inactive._id }, { isActive: true });
+        await TicketDrawModel.updateOne({ _id: inactive._id }, { isActive: true, phase: 'registration' });
 
         const unknown = await request(app).post('/api/draws/register').send({ code: 'AB12' });
         expect(unknown.status).toBe(404);
@@ -532,6 +532,55 @@ describe('Integration: draws', () => {
         const noActive = await request(app).post('/api/draws/register').send({ code: 'OLD1' });
         expect(noActive.status).toBe(404);
         expect(noActive.body.code).toBe('no_active_draw');
+    });
+
+    it('apre e chiude la registrazione con le due fasi; il default è fase estrazione', async () => {
+        const draw = await createDraw('Lotteria a due fasi');
+        await TicketDrawModel.updateOne({ _id: draw._id }, { isActive: true });
+        await DrawTicketModel.create({ drawId: draw._id, code: 'FASE1' });
+
+        /* Default: le estrazioni esistenti non riaprono la registrazione. */
+        const closedByDefault = await request(app).post('/api/draws/register').send({ code: 'FASE1' });
+        expect(closedByDefault.status).toBe(409);
+        expect(closedByDefault.body.code).toBe('registration_closed');
+
+        const activeBefore = await request(app).get('/api/draws/active');
+        expect(activeBefore.body.item.phase).toBe('draw');
+
+        /* Admin apre la registrazione: la slideshow puo' mostrare il QR e il
+         * visitatore viene ammesso al sorteggio. */
+        const open = await request(app)
+            .patch(`/api/draws/${draw._id}`)
+            .set('Cookie', cookie(adminToken))
+            .send({ phase: 'registration' });
+        expect(open.status).toBe(200);
+        expect(open.body.item.phase).toBe('registration');
+
+        const activeOpen = await request(app).get('/api/draws/active');
+        expect(activeOpen.body.item.phase).toBe('registration');
+
+        const registered = await request(app).post('/api/draws/register').send({ code: 'FASE1' });
+        expect(registered.status).toBe(200);
+        expect(registered.body.status).toBe('registered');
+
+        /* Admin chiude la registrazione: nessun nuovo codice viene ammesso. */
+        const close = await request(app)
+            .patch(`/api/draws/${draw._id}`)
+            .set('Cookie', cookie(adminToken))
+            .send({ phase: 'draw' });
+        expect(close.status).toBe(200);
+        expect(close.body.item.phase).toBe('draw');
+
+        await DrawTicketModel.create({ drawId: draw._id, code: 'FASE2' });
+        const closedAgain = await request(app).post('/api/draws/register').send({ code: 'FASE2' });
+        expect(closedAgain.status).toBe(409);
+        expect(closedAgain.body.code).toBe('registration_closed');
+    });
+
+    it('serves the lottery QR publicly for the slideshow registration phase', async () => {
+        const res = await request(app).get('/api/draws/lottery-qrcode');
+        expect(res.status).toBe(200);
+        expect(res.body.qrCode.startsWith('data:image/png;base64,')).toBe(true);
     });
 
     it('serves the lottery QR only to platform admins', async () => {
