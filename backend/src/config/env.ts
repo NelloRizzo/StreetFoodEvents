@@ -23,6 +23,14 @@ const envSchema = z.object({
         .positive()
         .default(12),
 
+    // SEC-14: massimo numero di sessioni attive per utente. Al login vengono
+    // revocate le più vecchie oltre il limite, senza mai bloccare l'accesso.
+    AUTH_MAX_SESSIONS_PER_USER: z.coerce
+        .number()
+        .int()
+        .positive()
+        .default(5),
+
     CLIENT_URL: z
         .string()
         .url(),

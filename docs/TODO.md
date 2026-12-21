@@ -17,7 +17,7 @@ Fonte: `docs/sicurezza/Checklist correzioni StreetFoodEvents.md` (verifica ester
 
 #### P1 — Hardening auth/CORS + autorizzazioni + logica critica (9–14 giorni)
 **Wave 1 — Auth + CORS/CSRF (2–3 g)**
-- [ ] **SEC-14** Session hardening (0,5 g). Revoca altre sessioni al cambio/reset password; tetto sessioni concorrenti; timeout inattività per ruoli privilegiati; validazione tipi in `updateMe`. _Esigenze_: decisione UX. _Done_: cambio password invalida sessioni vecchie.
+- [x] **SEC-14** Session hardening (0,5 g). **Fatto (Dic 2026)**: revoca delle altre sessioni al cambio password (sessione corrente conservata) e di tutte le sessioni al reset da admin; tetto `AUTH_MAX_SESSIONS_PER_USER` (default 5) con revoca delle più vecchie al login, senza bloccare l'accesso; allowlist e validazione tipi in `updateMe`. **Timeout di inattività NON implementato per decisione D9**: le sessioni seguono eventi di 3-4 giorni, quindi resta solo il TTL assoluto di 12 h. _Done_: cambio password invalida sessioni vecchie.
 
 **Wave 2 — Baseline autorizzazioni (4–6 g)**
 - [ ] **SEC-21** Chiudere route solo-auth ad alto impatto (1,5–2 g). **Parziale (Dic 2026, D4 — chiuso e committato)**: upload/media (`POST /image` e `/gallery` con ruolo attivo, `POST /document` event-admin/platform-admin, `DELETE /image` e `/gallery` solo platform-admin, `DELETE /document` event-admin/platform-admin) e `DELETE /events/:eventId/photos/:photoId` con scope evento. **Resta aperto**: `hasRole`/ownership + paginazione/serializer su users list/get, orders list/get/report/gift-stats, usage-contracts, user-stations, scritture aliases/products/event-products/pois/stations. _Esigenze_: adeguamento frontend; matrice SEC-20 approvata (docs/sicurezza/Matrice autorizzazioni SEC-20.md). _Done_: utente senza ruolo → 403 su endpoint operativi; test negativi.
@@ -62,6 +62,7 @@ Fonte: `docs/sicurezza/Checklist correzioni StreetFoodEvents.md` (verifica ester
 - **D6 — Moderazione recensioni/foto (DECISA):** **B** — post-moderazione hardening (visibile subito) con rate-limit/CAPTCHA/limiti lunghezza/dedup robusta/anti-spam + strumenti di hide/gestione rapidi; (opzione C/auto-hold solo se volume lo richiede). Foto: post-moderation + rate-limit + delete solo autorizzato.
 - **D7 — Porting in `.local/` (DECISA):** **A** — portare in `.local/` solo fix di protocollo condiviso/sync (SEC-34) e le fix strettamente necessarie alla compatibilità; le altre caso per caso. Ogni modifica a `.local/` verificata → rebuild + `docker save local-app -o distro/local-app.tar`.
 - **D8 — Accessi (DECISA):** seguire raccomandazione — pacchetto accessi prima di Wave 0: GitHub admin/maintainer (secrets, visibilità repo), Render Dashboard (2 servizi: env/rewrite/redirect/deploy hook/header/HTTPS), DB prod read (write solo per bonifica), account prova per ruolo (`platform-admin`, `event-admin`, `stand-admin/cashier/cucina`, utente senza ruoli, cliente/anonimo).
+- **D9 — Sessioni (DECISA 20/12/2026):** niente timeout di inattività per ruoli privilegiati: le sessioni sono sporadiche e legate a eventi di 3-4 giorni, quindi un idle timeout interromperebbe casse e display lasciati aperti. Limite effettivo = TTL assoluto (`AUTH_SESSION_TTL_HOURS`, default 12 h); in più tetto di 5 sessioni attive per utente (`AUTH_MAX_SESSIONS_PER_USER`) e revoca al cambio/reset password.
 
 ## Debiti tecnici noti
 

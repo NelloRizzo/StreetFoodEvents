@@ -12,6 +12,7 @@ import { UserRoleModel } from '../models/user-role.model';
 import { UserStationModel } from '../models/user-station.model';
 import { deleteImage } from '../services/cloudinary-upload.service';
 import { sendActivationEmail } from '../services/email.service';
+import { enforceActiveSessionLimit, revokeUserSessions } from '../services/session-lifecycle.service';
 import { generateActivationToken, hashActivationToken } from '../utils/activation-token';
 import {
   isValidPassword,
@@ -27,6 +28,37 @@ import {
 } from '../utils/session';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SELF_UPDATABLE_FIELDS = new Set([
+    'firstName',
+    'lastName',
+    'phone',
+    'avatar',
+    'currentPassword',
+    'newPassword'
+]);
+
+function isTrimmedText(value: unknown, maxLength: number): value is string {
+    return typeof value === 'string'
+        && value.trim().length > 0
+        && value.trim().length <= maxLength;
+}
+
+function isValidAvatar(value: unknown): boolean {
+    if (value === null) {
+        return true;
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return false;
+    }
+    const avatar = value as Record<string, unknown>;
+    return ['url', 'publicId', 'format'].every(
+        (key) => typeof avatar[key] === 'string' && (avatar[key] as string).trim().length > 0
+    ) && [['width', 1], ['height', 1], ['bytes', 1]].every(([key, min]) => {
+        const number = avatar[key as string];
+        return typeof number === 'number' && Number.isFinite(number) && number >= (min as number);
+    });
+}
+
 // Constant-work comparison for unknown emails (no timing-based user enumeration).
 const DUMMY_PASSWORD_HASH_PROMISE = argon2.hash('dummy-password-for-login-timing');
 
@@ -200,6 +232,10 @@ export async function login(req: Request, res: Response) {
     return res.status(403).json({ message: 'Account disattivato' });
   }
 
+  // SEC-14: prima di crearne una nuova, revoca le sessioni più vecchie oltre
+  // il limite. L'accesso non viene mai negato per eccesso di sessioni.
+  await enforceActiveSessionLimit(user._id);
+
   const sessionToken = generateSessionToken();
   const expiresAt = getSessionExpiryDate();
 
@@ -293,6 +329,18 @@ export async function updateMe(req: Request, res: Response) {
     return res.status(401).json({ message: 'Authentication required' });
   }
 
+  // SEC-14: allowlist esplicita. Prima i campi sconosciuti venivano ignorati
+  // e quelli noti erano assegnati grezzi al documento Mongoose (cast implicito
+  // di numeri/booleani in stringhe).
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const unknownFields = Object.keys(body).filter((key) => !SELF_UPDATABLE_FIELDS.has(key));
+
+  if (unknownFields.length > 0) {
+    return res.status(400).json({
+      message: `Cannot change these fields through this endpoint: ${unknownFields.join(', ')}`
+    });
+  }
+
   const user = await UserModel.findById(req.user.id);
 
   if (!user) {
@@ -300,42 +348,88 @@ export async function updateMe(req: Request, res: Response) {
   }
 
   let hasChanges = false;
+  let oldAvatarPublicId: string | null = null;
 
-  if (req.body.firstName !== undefined) { user.firstName = req.body.firstName; hasChanges = true; }
-  if (req.body.lastName !== undefined) { user.lastName = req.body.lastName; hasChanges = true; }
-  if (req.body.phone !== undefined) { user.phone = req.body.phone; hasChanges = true; }
-  if (req.body.avatar !== undefined) { user.avatar = req.body.avatar; hasChanges = true; }
-
-  // Avatar replacement — delete old from Cloudinary
-  if (req.body.avatar !== undefined && user.avatar && typeof user.avatar === 'object' && 'publicId' in (user.avatar as Record<string, unknown>)) {
-    const oldPublicId = (user.avatar as { publicId: string }).publicId;
-    if (oldPublicId) {
-      await deleteImage(oldPublicId).catch(() => {});
+  if (body.firstName !== undefined) {
+    if (!isTrimmedText(body.firstName, 80)) {
+      return res.status(400).json({ message: 'Invalid firstName' });
     }
+    user.firstName = body.firstName.trim();
+    hasChanges = true;
   }
 
-  // Password change
-  if (req.body.currentPassword && req.body.newPassword) {
+  if (body.lastName !== undefined) {
+    if (!isTrimmedText(body.lastName, 80)) {
+      return res.status(400).json({ message: 'Invalid lastName' });
+    }
+    user.lastName = body.lastName.trim();
+    hasChanges = true;
+  }
+
+  if (body.phone !== undefined) {
+    if (body.phone !== null && typeof body.phone !== 'string') {
+      return res.status(400).json({ message: 'Invalid phone' });
+    }
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : null;
+    if (phone !== null && (phone.length === 0 || phone.length > 120)) {
+      return res.status(400).json({ message: 'Invalid phone' });
+    }
+    user.phone = phone;
+    hasChanges = true;
+  }
+
+  if (body.avatar !== undefined) {
+    if (!isValidAvatar(body.avatar)) {
+      return res.status(400).json({ message: 'Invalid avatar' });
+    }
+    // Cattura il vecchio publicId PRIMA dell'assegnazione: dopo, il documento
+    // contiene già la nuova immagine e cancellarla sarebbe un danno.
+    const currentAvatar = user.avatar as unknown;
+    if (currentAvatar && typeof currentAvatar === 'object' && 'publicId' in currentAvatar) {
+      const publicId = (currentAvatar as { publicId?: unknown }).publicId;
+      if (typeof publicId === 'string' && publicId) {
+        oldAvatarPublicId = publicId;
+      }
+    }
+    user.set('avatar', body.avatar);
+    hasChanges = true;
+  }
+
+  const hasCurrentPassword = body.currentPassword !== undefined;
+  const hasNewPassword = body.newPassword !== undefined;
+
+  if (hasCurrentPassword !== hasNewPassword) {
+    return res.status(400).json({ message: 'currentPassword and newPassword are required together' });
+  }
+
+  let passwordChanged = false;
+
+  if (hasCurrentPassword) {
+    if (typeof body.currentPassword !== 'string' || typeof body.newPassword !== 'string') {
+      return res.status(400).json({ message: 'Invalid password' });
+    }
+
     const userWithHash = await UserModel.findById(req.user.id).select('+passwordHash');
 
     if (!userWithHash || !userWithHash.passwordHash) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    const isValid = await argon2.verify(userWithHash.passwordHash, req.body.currentPassword);
+    const isValid = await argon2.verify(userWithHash.passwordHash, body.currentPassword);
 
     if (!isValid) {
       return res.status(400).json({ message: 'Current password is incorrect' });
     }
 
-    if (!isValidPassword(req.body.newPassword)) {
+    if (!isValidPassword(body.newPassword)) {
       return res.status(400).json({
         message: `New password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`
       });
     }
 
-    user.passwordHash = await argon2.hash(req.body.newPassword);
+    user.passwordHash = await argon2.hash(body.newPassword);
     hasChanges = true;
+    passwordChanged = true;
   }
 
   if (!hasChanges) {
@@ -343,6 +437,19 @@ export async function updateMe(req: Request, res: Response) {
   }
 
   await user.save();
+
+  if (oldAvatarPublicId) {
+    await deleteImage(oldAvatarPublicId).catch(() => {});
+  }
+
+  // SEC-14: la sessione usata per il cambio resta valida, tutte le altre no.
+  if (passwordChanged) {
+    const currentToken = req.cookies?.[env.AUTH_SESSION_COOKIE_NAME];
+    const keepTokenHash = typeof currentToken === 'string' && currentToken
+      ? hashSessionToken(currentToken)
+      : undefined;
+    await revokeUserSessions(user._id, keepTokenHash);
+  }
 
   const updatedUser = await UserModel.findById(req.user.id);
 

@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 
 import { UserModel } from '../models/user.model';
 import { sendActivationEmail } from '../services/email.service';
+import { revokeUserSessions } from '../services/session-lifecycle.service';
 import { generateActivationToken } from '../utils/activation-token';
 import {
   isValidPassword,
@@ -274,16 +275,25 @@ export async function updateUser(req: Request, res: Response) {
     user.lastLoginAt = lastLoginAt;
   }
 
-  if (req.body.password && typeof req.body.password === 'string') {
-    if (!isValidPassword(req.body.password)) {
+  let passwordChanged = false;
+
+  if (req.body.password !== undefined) {
+    if (typeof req.body.password !== 'string' || !isValidPassword(req.body.password)) {
       return res.status(400).json({
         message: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`
       });
     }
     user.passwordHash = await argon2.hash(req.body.password);
+    passwordChanged = true;
   }
 
   await user.save();
+
+  // SEC-14: un reset da admin non ha una "sessione corrente" da conservare:
+  // tutte le sessioni dell'utente devono cadere, anche quella che sta usando.
+  if (passwordChanged) {
+    await revokeUserSessions(user._id);
+  }
 
   return res.status(200).json({
     item: toUserResponse(user)
