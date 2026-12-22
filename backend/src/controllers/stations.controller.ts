@@ -2,9 +2,25 @@ import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
 
 import { StationModel } from '../models/station.model';
+import {
+    getScopeAssignments,
+    getStandEventIds,
+    hasEventAssignment,
+    hasPlatformAssignment,
+    hasStandAssignment
+} from '../services/authorization-scope.service';
 
 function isValidObjectId(value: string | undefined): value is string {
     return value !== undefined && Types.ObjectId.isValid(value);
+}
+
+/** SEC-21: lo stand e' nel body/nel record, non nel path: scope verificato qui. */
+async function canManageStation(userId: string, standId: string): Promise<boolean> {
+    const assignments = await getScopeAssignments(userId);
+    if (hasPlatformAssignment(assignments)) return true;
+    if (hasStandAssignment(assignments, standId, ['stand-admin'])) return true;
+    const eventIds = await getStandEventIds(standId);
+    return eventIds.some((eventId) => hasEventAssignment(assignments, eventId, ['event-admin']));
 }
 
 function toStationResponse(station: {
@@ -76,6 +92,10 @@ export async function createStation(req: Request, res: Response) {
         });
     }
 
+    if (!req.user || !await canManageStation(req.user.id, standId)) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
+
     const last = await StationModel.findOne({ standId })
         .sort({ sequenceOrder: -1 })
         .select('sequenceOrder');
@@ -106,6 +126,10 @@ export async function updateStation(req: Request, res: Response) {
         return res.status(404).json({
             message: 'Station not found'
         });
+    }
+
+    if (!req.user || !await canManageStation(req.user.id, station.standId.toString())) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     const { name, sequenceOrder } = req.body;
@@ -181,6 +205,9 @@ export async function reorderStations(req: Request, res: Response) {
             message: 'All items must belong to the same stand'
         });
     }
+    if (!req.user || !await canManageStation(req.user.id, [...standIds][0]!)) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
 
     await Promise.all(
         entries.map((e) =>
@@ -200,7 +227,7 @@ export async function deleteStation(req: Request, res: Response) {
         });
     }
 
-    const station = await StationModel.findByIdAndDelete(stationId);
+    const station = await StationModel.findById(stationId);
 
     if (!station) {
         return res.status(404).json({
@@ -208,5 +235,10 @@ export async function deleteStation(req: Request, res: Response) {
         });
     }
 
+    if (!req.user || !await canManageStation(req.user.id, station.standId.toString())) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
+
+    await StationModel.deleteOne({ _id: stationId });
     return res.status(204).send();
 }

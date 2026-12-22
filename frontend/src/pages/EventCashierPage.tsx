@@ -252,7 +252,7 @@ export function EventCashierPage() {
 
   const handleQrScan = useCallback(async (decodedText: string) => {
     try {
-      const data = await apiRequest<{ item: User }>(`/users/${decodedText}`)
+      const data = await apiRequest<{ item: User }>(`/users/select/${decodedText}?eventId=${eventId}`)
       const found = data.item
       if (found && users.some((u) => u.id === found.id)) {
         setSelectedCustomerId(found.id)

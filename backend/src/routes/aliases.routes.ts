@@ -10,16 +10,20 @@ import {
     updateAlias
 } from '../controllers/aliases.controller';
 import { authMiddleware } from '../middlewares/auth.middleware';
+import { hasRole } from '../middlewares/role.middleware';
 import { asyncHandler } from '../utils/async-handler';
 
 export const aliasesRouter = Router();
 
-aliasesRouter.get('/', asyncHandler(authMiddleware), asyncHandler(listAliases));
-aliasesRouter.get('/:aliasId', asyncHandler(authMiddleware), asyncHandler(getAliasById));
+// SEC-21: gestione alias solo admin (le rotte /resolve restano pubbliche).
+aliasesRouter.use(asyncHandler(authMiddleware));
+aliasesRouter.use(asyncHandler(hasRole('platform-admin')));
 
-aliasesRouter.post('/', asyncHandler(authMiddleware), asyncHandler(createAlias));
-aliasesRouter.patch('/:aliasId', asyncHandler(authMiddleware), asyncHandler(updateAlias));
-aliasesRouter.delete('/:aliasId', asyncHandler(authMiddleware), asyncHandler(deleteAlias));
+aliasesRouter.get('/', asyncHandler(listAliases));
+aliasesRouter.get('/:aliasId', asyncHandler(getAliasById));
+aliasesRouter.post('/', asyncHandler(createAlias));
+aliasesRouter.patch('/:aliasId', asyncHandler(updateAlias));
+aliasesRouter.delete('/:aliasId', asyncHandler(deleteAlias));
 
 export const resolveRouter = Router();
 

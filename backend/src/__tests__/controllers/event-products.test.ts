@@ -28,6 +28,7 @@ import {
     getSessionExpiryDate,
     hashSessionToken
 } from '../../utils/session';
+import { assignPlatformAdmin } from '../helpers/factory';
 import { createTestApp } from '../helpers/test-app';
 
 let app: Express;
@@ -41,6 +42,8 @@ async function createAuthSession() {
         isActive: true
     });
 
+    // SEC-21: i test happy-path operano come platform-admin.
+    await assignPlatformAdmin(user._id);
     const sessionToken = generateSessionToken();
     await SessionModel.create({
         userId: user._id,

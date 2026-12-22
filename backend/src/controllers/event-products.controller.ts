@@ -2,10 +2,30 @@ import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
 
 import { EventProductModel } from '../models/event-product.model';
+import {
+    canAccessEventScope,
+    getScopeAssignments,
+    hasPlatformAssignment,
+    hasStandAssignment,
+    standBelongsToEvent
+} from '../services/authorization-scope.service';
 import { sanitizeHtmlContent } from '../utils/html-sanitizer';
 
 function isValidObjectId(value: string | undefined): value is string {
     return value !== undefined && Types.ObjectId.isValid(value);
+}
+
+/**
+ * SEC-21: eventId/standId arrivano dal body (o dal record), non dal path:
+ * `hasRole` non puo' verificarne lo scope. Lo stand deve appartenere all'evento,
+ * altrimenti un event-admin potrebbe scrivere il menu di un altro evento.
+ */
+async function canManageEventProduct(userId: string, eventId: string, standId: string): Promise<boolean> {
+    const assignments = await getScopeAssignments(userId);
+    if (hasPlatformAssignment(assignments)) return true;
+    if (!await standBelongsToEvent(standId, eventId)) return false;
+    return await canAccessEventScope(assignments, eventId, ['event-admin'])
+        || hasStandAssignment(assignments, standId, ['stand-admin']);
 }
 
 type ImageData = {
@@ -149,6 +169,10 @@ export async function createEventProduct(req: Request, res: Response) {
         });
     }
 
+    if (!req.user || !await canManageEventProduct(req.user.id, eventId, standId)) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
+
     const existing = await EventProductModel.findOne({
         eventId,
         standId,
@@ -195,6 +219,10 @@ export async function updateEventProduct(req: Request, res: Response) {
         return res.status(404).json({
             message: 'Event product not found'
         });
+    }
+
+    if (!req.user || !await canManageEventProduct(req.user.id, ep.eventId.toString(), ep.standId.toString())) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     const {
@@ -288,6 +316,15 @@ export async function reorderEventProducts(req: Request, res: Response) {
             message: 'All items must belong to the same stand'
         });
     }
+    const eventIds = new Set(found.map((ep) => ep.eventId.toString()));
+    if (eventIds.size !== 1) {
+        return res.status(400).json({
+            message: 'All items must belong to the same event'
+        });
+    }
+    if (!req.user || !await canManageEventProduct(req.user.id, [...eventIds][0]!, [...standIds][0]!)) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
 
     await Promise.all(
         entries.map((e) =>
@@ -307,7 +344,7 @@ export async function deleteEventProduct(req: Request, res: Response) {
         });
     }
 
-    const ep = await EventProductModel.findByIdAndDelete(epId);
+    const ep = await EventProductModel.findById(epId);
 
     if (!ep) {
         return res.status(404).json({
@@ -315,5 +352,10 @@ export async function deleteEventProduct(req: Request, res: Response) {
         });
     }
 
+    if (!req.user || !await canManageEventProduct(req.user.id, ep.eventId.toString(), ep.standId.toString())) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
+
+    await EventProductModel.deleteOne({ _id: epId });
     return res.status(204).send();
 }

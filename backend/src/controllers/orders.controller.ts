@@ -10,6 +10,14 @@ import { OrderModel } from '../models/order.model';
 import { StationModel } from '../models/station.model';
 import { UserStationModel } from '../models/user-station.model';
 import { createEventUserTransaction, EventUserTransactionError } from '../services/event-user-transactions.service';
+import {
+    canAccessStandScope,
+    getScopeAssignments,
+    getStandEventIds,
+    hasEventAssignment,
+    hasPlatformAssignment,
+    hasStandAssignment
+} from '../services/authorization-scope.service';
 import { EventModel } from '../models/event.model';
 import { ensureEventStarted } from '../utils/event-schedule';
 import { StandModel } from '../models/stand.model';
@@ -27,6 +35,36 @@ import {
     validatePromotion
 } from '../services/promotions.service';
 import { PromotionUsageModel, PromotionModel } from '../models/promotion.model';
+
+type ScopeAssignment = import('../services/authorization-scope.service').ScopeAssignment;
+
+/* SEC-21: gli id arrivano dal body/query in molte route ordini, quindi lo scope
+ * non puo' stare in `hasRole`. Si riusa il servizio condiviso (ruoli attivi,
+ * non scaduti e con scope stretto) invece di una copia locale. */
+const getUserAssignments = getScopeAssignments;
+const hasPlatform = hasPlatformAssignment;
+const hasEventRole = hasEventAssignment;
+const hasStandRole = hasStandAssignment;
+const standEventIds = getStandEventIds;
+async function canAccessStand(assignments: ScopeAssignment[], standId: string, staffSlugs: string[]): Promise<boolean> {
+    return canAccessStandScope(assignments, standId, {
+        standSlugs: staffSlugs.filter((slug) => slug === 'stand-admin' || slug === 'cashier'),
+        eventSlugs: ['event-admin', 'event-cashier']
+    });
+}
+
+async function canAccessOrder(assignments: ScopeAssignment[], order: { eventId: Types.ObjectId; standId: Types.ObjectId; customerId?: Types.ObjectId | null; userId: Types.ObjectId }, userId: string, mode: 'read' | 'manage' | 'pay'): Promise<boolean> {
+    if (hasPlatform(assignments)) return true;
+    const eventId = order.eventId.toString();
+    const standId = order.standId.toString();
+    const eventAdmin = hasEventRole(assignments, eventId, ['event-admin']);
+    const eventCashier = hasEventRole(assignments, eventId, ['event-cashier']);
+    const standStaff = hasStandRole(assignments, standId, ['stand-admin', 'cashier']);
+    const staff = eventAdmin || eventCashier || standStaff;
+    if (mode === 'read') return staff || order.customerId?.toString() === userId;
+    if (mode === 'pay') return staff || order.customerId?.toString() === userId;
+    return staff;
+}
 
 function isValidObjectId(value: string | undefined): value is string {
     return value !== undefined && Types.ObjectId.isValid(value);
@@ -124,10 +162,18 @@ export async function listOrders(req: Request, res: Response) {
         return res.status(401).json({ message: 'Authentication required' });
     }
 
+    const assignments = await getUserAssignments(req.user.id);
+    const isPlatform = hasPlatform(assignments);
     const filter: Record<string, unknown> = {};
 
-    if (req.query.eventId) filter.eventId = req.query.eventId;
-    if (req.query.standId) filter.standId = req.query.standId;
+    if (req.query.eventId) {
+        if (!isValidObjectId(req.query.eventId as string)) return res.status(400).json({ message: 'Invalid eventId' });
+        filter.eventId = new Types.ObjectId(req.query.eventId as string);
+    }
+    if (req.query.standId) {
+        if (!isValidObjectId(req.query.standId as string)) return res.status(400).json({ message: 'Invalid standId' });
+        filter.standId = new Types.ObjectId(req.query.standId as string);
+    }
     if (req.query.status) {
         const statuses = (req.query.status as string).split(',').map((s) => s.trim()).filter(Boolean);
         if (statuses.length === 1) {
@@ -136,8 +182,14 @@ export async function listOrders(req: Request, res: Response) {
             filter.status = { $in: statuses };
         }
     }
-    if (req.query.userId) filter.userId = req.query.userId;
-    if (req.query.customerId) filter.customerId = req.query.customerId;
+    if (req.query.userId) {
+        if (!isValidObjectId(req.query.userId as string)) return res.status(400).json({ message: 'Invalid userId' });
+        filter.userId = new Types.ObjectId(req.query.userId as string);
+    }
+    if (req.query.customerId) {
+        if (!isValidObjectId(req.query.customerId as string)) return res.status(400).json({ message: 'Invalid customerId' });
+        filter.customerId = new Types.ObjectId(req.query.customerId as string);
+    }
     if (req.query.stationId) {
         const stationIds = (req.query.stationId as string)
             .split(',')
@@ -158,6 +210,38 @@ export async function listOrders(req: Request, res: Response) {
         const end = new Date(req.query.endDate as string);
         end.setHours(23, 59, 59, 999);
         filter.createdAt = { ...((filter.createdAt as object) || {}), $lte: end };
+    }
+
+    // SEC-21: scoping. platform-admin vede tutto; staff vede solo i propri stand/eventi; cliente solo i propri ordini.
+    if (!isPlatform) {
+        const allowedEventIds = new Set(assignments.filter((a) => a.scope === 'event' && a.eventId).map((a) => a.eventId!));
+        const allowedStandIds = new Set(assignments.filter((a) => a.scope === 'stand' && a.standId).map((a) => a.standId!));
+        if (allowedEventIds.size > 0) {
+            const eventStands = await StandModel.find({ eventIds: { $in: [...allowedEventIds].map((id) => new Types.ObjectId(id)) } }).select('_id').lean();
+            for (const s of eventStands) allowedStandIds.add(s._id.toString());
+        }
+
+        if (filter.standId) {
+            const sid = (filter.standId as Types.ObjectId).toString();
+            const ok = allowedStandIds.has(sid) || (await standEventIds(sid)).some((eid) => allowedEventIds.has(eid));
+            if (!ok) return res.status(403).json({ message: 'Insufficient role' });
+        }
+        if (filter.eventId) {
+            const eid = (filter.eventId as Types.ObjectId).toString();
+            if (!allowedEventIds.has(eid) && !(await StandModel.exists({ eventIds: eid, _id: { $in: [...allowedStandIds].map((id) => new Types.ObjectId(id)) } }))) {
+                filter.customerId = new Types.ObjectId(req.user.id);
+            }
+        }
+
+        if (allowedStandIds.size === 0 && allowedEventIds.size === 0) {
+            filter.customerId = new Types.ObjectId(req.user.id);
+        } else {
+            filter.$or = [
+                { standId: { $in: [...allowedStandIds].map((id) => new Types.ObjectId(id)) } },
+                { eventId: { $in: [...allowedEventIds].map((id) => new Types.ObjectId(id)) } },
+                { customerId: new Types.ObjectId(req.user.id) }
+            ];
+        }
     }
 
     const items = await OrderModel.find(filter).sort({ createdAt: -1 });
@@ -223,16 +307,26 @@ export async function getGiftStats(req: Request, res: Response) {
         return res.status(401).json({ message: 'Authentication required' });
     }
 
+    const assignments = await getUserAssignments(req.user.id);
+
     const filter: Record<string, unknown> = {
         status: { $ne: 'cancelled' }
     };
 
     if (req.query.eventId && isValidObjectId(req.query.eventId as string)) {
-        filter.eventId = new Types.ObjectId(req.query.eventId as string);
+        const eventId = req.query.eventId as string;
+        if (!hasPlatform(assignments) && !hasEventRole(assignments, eventId, ['event-admin', 'event-cashier'])) {
+            return res.status(403).json({ message: 'Insufficient role' });
+        }
+        filter.eventId = new Types.ObjectId(eventId);
     }
 
     if (req.query.standId && isValidObjectId(req.query.standId as string)) {
-        filter.standId = new Types.ObjectId(req.query.standId as string);
+        const standId = req.query.standId as string;
+        if (!await canAccessStand(assignments, standId, ['stand-admin', 'cashier'])) {
+            return res.status(403).json({ message: 'Insufficient role' });
+        }
+        filter.standId = new Types.ObjectId(standId);
     }
 
     const [result] = await OrderModel.aggregate([
@@ -302,6 +396,10 @@ export async function listMyStationOrders(req: Request, res: Response) {
 }
 
 export async function getOrderById(req: Request, res: Response) {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+
     const orderId = req.params.orderId;
 
     if (!isValidObjectId(orderId)) {
@@ -312,6 +410,11 @@ export async function getOrderById(req: Request, res: Response) {
 
     if (!order) {
         return res.status(404).json({ message: 'Order not found' });
+    }
+
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessOrder(assignments, order, req.user.id, 'read')) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     return res.status(200).json({
@@ -583,6 +686,26 @@ export async function createOrder(req: Request, res: Response) {    if (!req.use
         return res.status(404).json({ message: 'Event not found' });
     }
 
+    // SEC-21 D2: lo stand deve appartenere all'evento e il chiamante deve avere un ruolo coerente
+    // (oppure essere il cliente che ordina dal menu pubblico, con customerId forzato a sé stesso).
+    const stand = await StandModel.findById(standId).select('eventIds');
+    if (!stand) {
+        return res.status(404).json({ message: 'Stand not found' });
+    }
+    if (!stand.eventIds.some((id) => id.toString() === eventId)) {
+        return res.status(400).json({ message: 'Stand does not belong to this event' });
+    }
+
+    const assignments = await getUserAssignments(req.user.id);
+    const isStaff = await canAccessStand(assignments, standId, ['stand-admin', 'cashier'])
+        || hasEventRole(assignments, eventId, ['event-admin', 'event-cashier']);
+    if (!isStaff && customerId && customerId.toString() !== req.user.id) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
+    if (isGift && !isStaff) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
+
     /* La cassa non si apre prima del via: un ordine creato fuori periodo
        finirebbe fuori dai report e non sarebbe riconciliabile. */
     if (!ensureEventStarted(event, res)) return;
@@ -654,8 +777,8 @@ export async function createOrder(req: Request, res: Response) {    if (!req.use
             });
         }
 
-        const effectiveCustomerId = customerId ?? req.user.id;
-        const effectiveCustomerName = customerName ?? null;
+        const effectiveCustomerId = isStaff && customerId ? customerId : req.user.id;
+        const effectiveCustomerName = isStaff ? (customerName ?? null) : null;
 
         let appliedPromotion: {
             _id: Types.ObjectId;
@@ -899,6 +1022,14 @@ export async function updateOrderStatus(req: Request, res: Response) {
         return res.status(404).json({ message: 'Order not found' });
     }
 
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessOrder(assignments, order, req.user.id, 'manage')) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
+
     if (!await ensureOrderEventStarted(order, res)) return;
 
     const allowed = validTransitions[order.status];
@@ -956,6 +1087,14 @@ export async function cancelOrder(req: Request, res: Response) {
 
     if (!order) {
         return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessOrder(assignments, order, req.user.id, 'manage')) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     if (!await ensureOrderEventStarted(order, res)) return;
@@ -1029,6 +1168,11 @@ export async function payOrder(req: Request, res: Response) {
 
     if (!order) {
         return res.status(404).json({ message: 'Order not found' });
+    }
+
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessOrder(assignments, order, req.user.id, 'pay')) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     if (order.paymentStatus !== 'unpaid') {
@@ -1179,6 +1323,14 @@ export async function markStationReady(req: Request, res: Response) {
         return res.status(404).json({ message: 'Order not found' });
     }
 
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessOrder(assignments, order, req.user.id, 'manage')) {
+        return res.status(403).json({ message: 'Insufficient role' });
+    }
+
     if (!await ensureOrderEventStarted(order, res)) return;
 
     if (order.status !== 'preparing') {
@@ -1229,6 +1381,14 @@ export async function markItemReady(req: Request, res: Response) {
 
     if (!order) {
         return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessOrder(assignments, order, req.user.id, 'manage')) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     if (!await ensureOrderEventStarted(order, res)) return;
@@ -1288,6 +1448,14 @@ export async function cancelOrderItems(req: Request, res: Response) {
 
     if (!order) {
         return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessOrder(assignments, order, req.user.id, 'manage')) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     if (!await ensureOrderEventStarted(order, res)) return;
@@ -1477,42 +1645,30 @@ export async function resetEventOrders(req: Request, res: Response) {
 }
 
 export async function deleteStandOrders(req: Request, res: Response) {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+
     const { standId } = req.params;
 
     if (!isValidObjectId(standId)) {
         return res.status(400).json({ message: 'Invalid stand id' });
     }
 
-    const userId = req.user!.id;
-    const userObjectId = new Types.ObjectId(userId);
     const standObjectId = new Types.ObjectId(standId);
-
-    const isPlatformAdmin = !!(await UserRoleModel.findOne({
-        userId: userObjectId,
-        roleId: (await RoleModel.findOne({ slug: 'platform-admin', scope: 'platform' }))?._id,
-        isActive: true
-    }));
-
     const stand = await StandModel.findById(standObjectId).select('eventIds');
     if (!stand) {
         return res.status(404).json({ message: 'Stand not found' });
     }
 
-    const eventAdminRole = await RoleModel.findOne({ slug: 'event-admin', scope: 'event' });
-    const isEventAdmin = eventAdminRole ? !!(await UserRoleModel.findOne({
-        userId: userObjectId,
-        roleId: eventAdminRole._id,
-        eventId: { $in: (stand.eventIds ?? []) },
-        isActive: true
-    })) : false;
-
-    const hasStandRole = !!(await UserRoleModel.findOne({
-        userId: userObjectId,
-        standId: standObjectId,
-        isActive: true
-    }));
-
-    if (!isPlatformAdmin && !isEventAdmin && !hasStandRole) {
+    const assignments = await getUserAssignments(req.user.id);
+    const isEventAdmin = (stand.eventIds ?? []).some((eventId) =>
+        hasEventRole(assignments, eventId.toString(), ['event-admin'])
+    );
+    const canManageStand = hasStandRole(assignments, standId, ['stand-admin', 'cashier'])
+        || isEventAdmin
+        || hasPlatform(assignments);
+    if (!canManageStand) {
         return res.status(403).json({ message: 'You do not have permission to delete orders for this stand' });
     }
 
@@ -1529,10 +1685,19 @@ export async function deleteStandOrders(req: Request, res: Response) {
 }
 
 export async function resetOrderCounter(req: Request, res: Response) {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+
     const { standId } = req.body;
 
     if (!isValidObjectId(standId)) {
         return res.status(400).json({ message: 'Invalid stand id' });
+    }
+
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessStand(assignments, standId, ['stand-admin', 'cashier'])) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     await CounterModel.findOneAndUpdate(
@@ -1865,10 +2030,19 @@ export async function getEventReport(req: Request, res: Response) {
 }
 
 export async function getStandReport(req: Request, res: Response) {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Authentication required' });
+    }
+
     const standId = req.params.standId;
 
     if (!isValidObjectId(standId)) {
         return res.status(400).json({ message: 'Invalid stand id' });
+    }
+
+    const assignments = await getUserAssignments(req.user.id);
+    if (!await canAccessStand(assignments, standId, ['stand-admin', 'cashier'])) {
+        return res.status(403).json({ message: 'Insufficient role' });
     }
 
     const eventId = req.query.eventId as string | undefined;

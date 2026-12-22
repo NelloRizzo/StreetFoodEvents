@@ -8,6 +8,7 @@ import {
     updateProduct
 } from '../controllers/products.controller';
 import { authMiddleware } from '../middlewares/auth.middleware';
+import { hasRole } from '../middlewares/role.middleware';
 import { asyncHandler } from '../utils/async-handler';
 
 export const productsRouter = Router();
@@ -15,6 +16,7 @@ export const productsRouter = Router();
 productsRouter.get('/', asyncHandler(listProducts));
 productsRouter.get('/:productId', asyncHandler(getProductById));
 
-productsRouter.post('/', asyncHandler(authMiddleware), asyncHandler(createProduct));
-productsRouter.patch('/:productId', asyncHandler(authMiddleware), asyncHandler(updateProduct));
-productsRouter.delete('/:productId', asyncHandler(authMiddleware), asyncHandler(deleteProduct));
+// SEC-21: il catalogo globale e' configurazione della piattaforma.
+productsRouter.post('/', asyncHandler(authMiddleware), asyncHandler(hasRole('platform-admin')), asyncHandler(createProduct));
+productsRouter.patch('/:productId', asyncHandler(authMiddleware), asyncHandler(hasRole('platform-admin')), asyncHandler(updateProduct));
+productsRouter.delete('/:productId', asyncHandler(authMiddleware), asyncHandler(hasRole('platform-admin')), asyncHandler(deleteProduct));

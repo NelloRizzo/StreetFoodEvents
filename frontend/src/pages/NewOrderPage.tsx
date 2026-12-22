@@ -122,14 +122,18 @@ export function NewOrderPage() {
   }, [selectedEventId, selectedStandId])
 
   useEffect(() => {
-    apiRequest<{ items: User[] }>('/users')
+    if (!selectedEventId) {
+      setUsers([])
+      return
+    }
+    apiRequest<{ items: User[] }>(`/users/select?eventId=${selectedEventId}`)
       .then((d) => setUsers(d.items))
       .catch(() => {})
-  }, [])
+  }, [selectedEventId])
 
   const handleQrScan = useCallback(async (decodedText: string) => {
     try {
-      const data = await apiRequest<{ item: User }>(`/users/${decodedText}`)
+      const data = await apiRequest<{ item: User }>(`/users/select/${decodedText}?eventId=${selectedEventId}`)
       const found = data.item
       if (found && users.some((u) => u.id === found.id)) {
         setSelectedCustomerId(found.id)

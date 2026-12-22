@@ -35,6 +35,7 @@ import { StandModel } from '../../models/stand.model';
 import { StationModel } from '../../models/station.model';
 import { UserModel } from '../../models/user.model';
 import { generateSessionToken, getSessionExpiryDate, hashSessionToken } from '../../utils/session';
+import { assignPlatformAdmin } from '../helpers/factory';
 import { createTestApp } from '../helpers/test-app';
 
 let app: Express;
@@ -47,6 +48,8 @@ async function createAuthSession() {
         passwordHash: await argon2.hash('Password123!'),
         isActive: true
     });
+    // SEC-21: i test happy-path operano come platform-admin.
+    await assignPlatformAdmin(user._id);
     const sessionToken = generateSessionToken();
     await SessionModel.create({
         userId: user._id,

@@ -24,6 +24,7 @@ import {
     getSessionExpiryDate,
     hashSessionToken
 } from '../../utils/session';
+import { assignPlatformAdmin } from '../helpers/factory';
 import { createTestApp } from '../helpers/test-app';
 
 let app: Express;
@@ -37,6 +38,8 @@ async function createAuthSession() {
         isActive: true
     });
 
+    // SEC-21: i test happy-path operano come platform-admin.
+    await assignPlatformAdmin(user._id);
     const sessionToken = generateSessionToken();
     await SessionModel.create({
         userId: user._id,
@@ -49,7 +52,7 @@ async function createAuthSession() {
 }
 
 describe('Roles API', () => {
-    it('lists roles (empty)', async () => {
+    it('lists the platform-admin role (needed for authorization)', async () => {
         app = createTestApp();
         const { sessionToken } = await createAuthSession();
 
@@ -58,7 +61,8 @@ describe('Roles API', () => {
             .set('Cookie', `sid=${sessionToken}`);
 
         expect(res.status).toBe(200);
-        expect(res.body.items).toEqual([]);
+        expect(res.body.items).toHaveLength(1);
+        expect(res.body.items[0]!.slug).toBe('platform-admin');
     });
 
     it('lists roles with data', async () => {
@@ -73,9 +77,10 @@ describe('Roles API', () => {
             .set('Cookie', `sid=${sessionToken}`);
 
         expect(res.status).toBe(200);
-        expect(res.body.items).toHaveLength(2);
-        expect(res.body.items[0]!.name).toBe('Operator');
-        expect(res.body.items[1]!.name).toBe('Manager');
+        const managed = res.body.items.filter((item: { slug: string }) => item.slug !== 'platform-admin');
+        expect(managed).toHaveLength(2);
+        expect(managed[0]!.name).toBe('Operator');
+        expect(managed[1]!.name).toBe('Manager');
     });
 
     it('returns 401 without auth', async () => {

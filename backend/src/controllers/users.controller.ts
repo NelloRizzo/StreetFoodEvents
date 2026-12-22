@@ -3,6 +3,12 @@ import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
 
 import { UserModel } from '../models/user.model';
+import {
+  getScopeAssignments,
+  hasEventAssignment,
+  hasPlatformAssignment,
+  standBelongsToEvent
+} from '../services/authorization-scope.service';
 import { sendActivationEmail } from '../services/email.service';
 import { revokeUserSessions } from '../services/session-lifecycle.service';
 import { generateActivationToken } from '../utils/activation-token';
@@ -13,8 +19,8 @@ import {
 } from '../utils/password-policy';
 import { env } from '../config/env';
 
-function isValidObjectId(value: string) {
-  return Types.ObjectId.isValid(value);
+function isValidObjectId(value: string | undefined): value is string {
+  return typeof value === 'string' && Types.ObjectId.isValid(value);
 }
 
 function toUserResponse(user: {
@@ -59,15 +65,74 @@ function toUserSelectResponse(user: {
   };
 }
 
-export async function listUsers(_req: Request, res: Response) {
-  const users = await UserModel.find()
+export async function listUsers(req: Request, res: Response) {
+  const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 200);
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const skip = (page - 1) * limit;
+
+  const query = UserModel.find()
     .collation({ locale: 'it', strength: 2 })
     .sort({ lastName: 1, firstName: 1 })
     .select('-passwordHash');
+  if (hasPaging) query.skip(skip).limit(limit);
+
+  const [users, total] = await Promise.all([query, UserModel.countDocuments()]);
 
   return res.status(200).json({
-    items: users.map(toUserResponse)
+    items: users.map(toUserResponse),
+    page: hasPaging ? page : 1,
+    limit: hasPaging ? limit : total,
+    total
   });
+}
+
+const SELECT_EVENT_ROLES = ['event-admin', 'event-cashier'];
+const SELECT_STAND_ROLES = ['stand-admin', 'cashier'];
+
+/**
+ * SEC-21 D1: `eventId` arriva in query (non nel path), quindi `hasRole` non puo'
+ * verificarne lo scope: lo si controlla qui. Un ruolo stand abilita solo se lo
+ * stand appartiene all'evento richiesto; un ruolo evento abilita solo sul proprio
+ * evento. Senza questo check un cashier di un evento potrebbe leggere l'anagrafica
+ * di qualunque evento passando l'id nella query.
+ */
+async function canUseCashierSelector(userId: string, eventId: string): Promise<boolean> {
+  const assignments = await getScopeAssignments(userId);
+
+  if (hasPlatformAssignment(assignments)) return true;
+  if (hasEventAssignment(assignments, eventId, SELECT_EVENT_ROLES)) return true;
+
+  const standIds = assignments
+    .filter((a) => a.standId && SELECT_STAND_ROLES.includes(a.slug))
+    .map((a) => a.standId!);
+  for (const standId of standIds) {
+    if (await standBelongsToEvent(standId, eventId)) return true;
+  }
+  return false;
+}
+
+/** Stesso controllo del selettore, per il singolo utente letto dallo scan QR. */
+export async function getUserByIdForSelect(req: Request, res: Response) {
+  const { eventId } = req.query;
+  const { userId } = req.params;
+
+  if (!eventId || typeof eventId !== 'string' || !isValidObjectId(eventId)) {
+    return res.status(400).json({ message: 'A valid eventId is required' });
+  }
+  if (!isValidObjectId(userId)) {
+    return res.status(400).json({ message: 'Invalid user id' });
+  }
+  if (!req.user || !await canUseCashierSelector(req.user.id, eventId)) {
+    return res.status(403).json({ message: 'Insufficient role' });
+  }
+
+  const user = await UserModel.findById(userId).select('_id firstName lastName email');
+  if (!user) {
+    return res.status(404).json({ message: 'User not found' });
+  }
+
+  return res.status(200).json({ item: toUserSelectResponse(user) });
 }
 
 /**
@@ -75,13 +140,15 @@ export async function listUsers(_req: Request, res: Response) {
  * Accessibile da ruoli che operano il cambio/cassa su un evento:
  * platform-admin, event-admin, event-cashier, stand-admin, cashier.
  * Restituisce solo id, nome, email (niente telefono, avatar, date, stato).
- * Filtra per eventId: utenti attivi + non attivati con token valido per quell'evento.
  */
 export async function listUsersForSelect(req: Request, res: Response) {
   const { eventId } = req.query;
 
-  if (!eventId || typeof eventId !== 'string') {
-    return res.status(400).json({ message: 'eventId is required' });
+  if (!eventId || typeof eventId !== 'string' || !isValidObjectId(eventId)) {
+    return res.status(400).json({ message: 'A valid eventId is required' });
+  }
+  if (!req.user || !await canUseCashierSelector(req.user.id, eventId)) {
+    return res.status(403).json({ message: 'Insufficient role' });
   }
 
   const users = await UserModel.find({
@@ -92,7 +159,8 @@ export async function listUsersForSelect(req: Request, res: Response) {
   })
     .collation({ locale: 'it', strength: 2 })
     .sort({ lastName: 1, firstName: 1 })
-    .select('_id firstName lastName email');
+    .select('_id firstName lastName email')
+    .limit(500);
 
   return res.status(200).json({
     items: users.map(toUserSelectResponse)

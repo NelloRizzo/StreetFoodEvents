@@ -25,6 +25,7 @@ import {
     updateOrderStatus
 } from '../controllers/orders.controller';
 import { authMiddleware } from '../middlewares/auth.middleware';
+import { hasRole } from '../middlewares/role.middleware';
 import { asyncHandler } from '../utils/async-handler';
 
 export const ordersRouter = Router();
@@ -38,14 +39,15 @@ ordersRouter.use(asyncHandler(authMiddleware));
 
 ordersRouter.get('/:orderId/receipt-qrcode', asyncHandler(getOrderReceiptQrCode));
 
-ordersRouter.delete('/event/:eventId', asyncHandler(deleteEventOrders));
+ordersRouter.delete('/event/:eventId', asyncHandler(hasRole('platform-admin')), asyncHandler(deleteEventOrders));
 ordersRouter.delete('/stand/:standId', asyncHandler(deleteStandOrders));
-ordersRouter.post('/event/:eventId/reset', asyncHandler(resetEventOrders));
+ordersRouter.post('/event/:eventId/reset', asyncHandler(hasRole('platform-admin')), asyncHandler(resetEventOrders));
+// SEC-21: letture/mutazioni ordini con scoping nel controller (stand/evento/cliente proprietario).
 ordersRouter.get('/', asyncHandler(listOrders));
 ordersRouter.get('/gift-stats', asyncHandler(getGiftStats));
 ordersRouter.get('/my-station', asyncHandler(listMyStationOrders));
 ordersRouter.get('/report/stand/:standId', asyncHandler(getStandReport));
-ordersRouter.get('/report/event/:eventId', asyncHandler(getEventReport));
+ordersRouter.get('/report/event/:eventId', asyncHandler(hasRole(['platform-admin', 'event-admin', 'event-cashier'], { eventParam: 'eventId' })), asyncHandler(getEventReport));
 ordersRouter.post('/', asyncHandler(createOrder));
 ordersRouter.get('/:orderId', asyncHandler(getOrderById));
 ordersRouter.patch('/:orderId/status', asyncHandler(updateOrderStatus));
