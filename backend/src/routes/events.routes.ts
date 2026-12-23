@@ -33,7 +33,8 @@ eventsRouter.get('/:eventId/contests-qrcode', asyncHandler(eventContestsQrCode))
 eventsRouter.get('/:eventId/gallery-qrcode', asyncHandler(eventGalleryQrCode));
 eventsRouter.get('/:eventId/photo-booth-qrcode', asyncHandler(eventPhotoBoothQrCode));
 
-eventsRouter.post('/', asyncHandler(authMiddleware), asyncHandler(hasRole(['platform-admin', 'event-admin'])), asyncHandler(createEvent));
-eventsRouter.post('/:eventId/duplicate', asyncHandler(authMiddleware), asyncHandler(hasRole(['platform-admin', 'event-admin'])), asyncHandler(duplicateEvent));
-eventsRouter.patch('/:eventId', asyncHandler(authMiddleware), asyncHandler(hasRole(['platform-admin', 'event-admin'])), asyncHandler(updateEvent));
-eventsRouter.delete('/:eventId', asyncHandler(authMiddleware), asyncHandler(hasRole(['platform-admin', 'event-admin'])), asyncHandler(deleteEvent));
+// Creazione evento: operazione globale (niente eventId nel path) -> solo platform-admin.
+eventsRouter.post('/', asyncHandler(authMiddleware), asyncHandler(hasRole(['platform-admin'])), asyncHandler(createEvent));
+eventsRouter.post('/:eventId/duplicate', asyncHandler(authMiddleware), asyncHandler(hasRole(['platform-admin', 'event-admin'], { eventParam: 'eventId' })), asyncHandler(duplicateEvent));
+eventsRouter.patch('/:eventId', asyncHandler(authMiddleware), asyncHandler(hasRole(['platform-admin', 'event-admin'], { eventParam: 'eventId' })), asyncHandler(updateEvent));
+eventsRouter.delete('/:eventId', asyncHandler(authMiddleware), asyncHandler(hasRole(['platform-admin', 'event-admin'], { eventParam: 'eventId' })), asyncHandler(deleteEvent));

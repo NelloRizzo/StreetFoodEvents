@@ -549,3 +549,42 @@ describe('Integration: flusso di voto (dalla rotta alla classifica)', () => {
         expect(voted.status).toBe(200);
     });
 });
+
+describe('Integration: SEC-23 scope photo-contest admin routes', () => {
+    it('nega mutazioni a photo-admin/event-admin di un altro evento (eventParam)', async () => {
+        app = createTestApp();
+        const event = await createEvent('Event A');
+        const otherEvent = await createEvent('Event B');
+        const contest = await createContest(event._id, { title: 'Scoped Contest' });
+
+        const { user, sessionToken } = await createAuthSession();
+        await assignRole(user._id.toString(), 'photo-admin', 'event', otherEvent._id.toString());
+        const cookie = `sid=${sessionToken}`;
+
+        const createRes = await request(app)
+            .post(`/api/events/${event._id}/photo-contests`)
+            .set('Cookie', cookie)
+            .send({ title: 'Should not create' });
+        expect(createRes.status).toBe(403);
+
+        const patchRes = await request(app)
+            .patch(`/api/events/${event._id}/photo-contests/${contest._id}`)
+            .set('Cookie', cookie)
+            .send({ title: 'Changed' });
+        expect(patchRes.status).toBe(403);
+
+        const resetRes = await request(app)
+            .post(`/api/events/${event._id}/photo-contests/${contest._id}/reset-votes`)
+            .set('Cookie', cookie);
+        expect(resetRes.status).toBe(403);
+
+        const closeRes = await request(app)
+            .post(`/api/events/${event._id}/photo-contests/${contest._id}/close`)
+            .set('Cookie', cookie);
+        expect(closeRes.status).toBe(403);
+
+        const unchanged = await PhotoContestModel.findById(contest._id).lean();
+        expect(unchanged?.title).toBe('Scoped Contest');
+        expect(unchanged?.status).toBe('open');
+    });
+});

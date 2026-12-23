@@ -679,3 +679,110 @@ describe('Events API', () => {
         expect(res.body.items.map((i: { name: string }) => i.name)).toEqual(['Older Event', 'Newer Event']);
     });
 });
+    it('denies event-admin of another event from mutating an event (SEC-23)', async () => {
+        app = createTestApp();
+
+        const user = await UserModel.create({
+            firstName: 'Event',
+            lastName: 'Admin',
+            email: `ea-${Date.now()}@test.com`,
+            passwordHash: await argon2.hash('Password123!'),
+            isActive: true
+        });
+
+        const sessionToken = generateSessionToken();
+        await SessionModel.create({
+            userId: user._id,
+            tokenHash: hashSessionToken(sessionToken),
+            expiresAt: getSessionExpiryDate(),
+            lastActivityAt: new Date()
+        });
+
+        const eventA = await EventModel.create({
+            name: 'Event A',
+            location: { label: 'Loc', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-06-01'),
+            endDate: new Date('2026-06-07'),
+            currencyName: 'TC'
+        });
+        const eventB = await EventModel.create({
+            name: 'Event B',
+            location: { label: 'Loc', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-06-01'),
+            endDate: new Date('2026-06-07'),
+            currencyName: 'TC'
+        });
+
+        const eventAdminRole = await RoleModel.create({
+            name: 'Event Admin',
+            scope: 'event',
+            slug: 'event-admin',
+            permissions: [],
+            isSystem: true,
+            isActive: true
+        });
+        await UserRoleModel.create({
+            userId: user._id,
+            roleId: eventAdminRole._id,
+            eventId: eventA._id,
+            isActive: true
+        });
+
+        const patch = await request(app)
+            .patch(`/api/events/${eventB._id}`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ name: 'Hacked' });
+        expect(patch.status).toBe(403);
+
+        const del = await request(app)
+            .delete(`/api/events/${eventB._id}`)
+            .set('Cookie', `sid=${sessionToken}`);
+        expect(del.status).toBe(403);
+
+        const dup = await request(app)
+            .post(`/api/events/${eventB._id}/duplicate`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({});
+        expect(dup.status).toBe(403);
+
+        const still = await EventModel.findById(eventB._id).lean();
+        expect(still?.name).toBe('Event B');
+    });
+
+    it('denies event-admin from creating a new event globally (SEC-23)', async () => {
+        app = createTestApp();
+        const user = await UserModel.create({
+            firstName: 'Event',
+            lastName: 'Admin',
+            email: `ea2-${Date.now()}@test.com`,
+            passwordHash: await argon2.hash('Password123!'),
+            isActive: true
+        });
+        const sessionToken = generateSessionToken();
+        await SessionModel.create({
+            userId: user._id,
+            tokenHash: hashSessionToken(sessionToken),
+            expiresAt: getSessionExpiryDate(),
+            lastActivityAt: new Date()
+        });
+        const eventAdminRole = await RoleModel.create({
+            name: 'Event Admin',
+            scope: 'event',
+            slug: 'event-admin',
+            permissions: [],
+            isSystem: true,
+            isActive: true
+        });
+        await UserRoleModel.create({ userId: user._id, roleId: eventAdminRole._id, isActive: true });
+        const res = await request(app)
+            .post('/api/events')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({
+                name: 'Nope',
+                location: { label: 'Piazza', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+                startDate: '2026-07-01',
+                endDate: '2026-07-05',
+                currencyName: 'Coin'
+            });
+        expect(res.status).toBe(403);
+    });
