@@ -29,15 +29,23 @@ async function createUser(firstName = 'Mario', lastName = 'Rossi') {
     });
 }
 
-async function createSessionFor(userId: string, slug?: string) {
+async function createSessionFor(userId: string, slug?: string, eventId?: string) {
     if (slug) {
+        /* In produzione exchange-admin e' scope event: il fixture deve
+         * rispecchiarlo (un ruolo platform con scope null non e' wildcard). */
+        const eventScoped = slug === 'exchange-admin';
         const role = await RoleModel.create({
             name: slug,
             slug,
-            scope: 'platform',
+            scope: eventScoped ? 'event' : 'platform',
             permissions: ['manage']
         });
-        await UserRoleModel.create({ userId, roleId: role._id, isActive: true });
+        await UserRoleModel.create({
+            userId,
+            roleId: role._id,
+            eventId: eventScoped ? eventId : undefined,
+            isActive: true
+        });
     }
 
     const sessionToken = generateSessionToken();
@@ -70,7 +78,7 @@ describe('Integration: clienti del banco cambio (elenco, collegamento, correzion
     it('espone nell\'elenco la sintesi degli accrediti per cliente', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const cookie = await createSessionFor((await createUser())._id.toString(), 'exchange-admin');
+        const cookie = await createSessionFor((await createUser())._id.toString(), 'exchange-admin', event._id.toString());
 
         const wallet = await EventUserModel.create({ eventId: event._id, userId: null, balance: 30 });
 
@@ -122,7 +130,7 @@ describe('Integration: clienti del banco cambio (elenco, collegamento, correzion
     it('un cliente mai accreditato ha la sintesi a zero', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const cookie = await createSessionFor((await createUser())._id.toString(), 'exchange-admin');
+        const cookie = await createSessionFor((await createUser())._id.toString(), 'exchange-admin', event._id.toString());
 
         const res = await request(app)
             .get(`/api/exchange/${event._id}/users`)
@@ -139,7 +147,7 @@ describe('Integration: clienti del banco cambio (elenco, collegamento, correzion
     it('collega un utente registrato al portafoglio dell\'evento (QR personale)', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin');
+        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin', event._id.toString());
         const customer = await createUser();
 
         const res = await request(app)
@@ -161,7 +169,7 @@ describe('Integration: clienti del banco cambio (elenco, collegamento, correzion
     it('ricallegare lo stesso utente non crea un doppione', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin');
+        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin', event._id.toString());
         const customer = await createUser();
 
         await request(app)
@@ -184,7 +192,7 @@ describe('Integration: clienti del banco cambio (elenco, collegamento, correzion
     it('collega: 400 con userId malformato e 404 con utente inesistente', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin');
+        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin', event._id.toString());
 
         const bad = await request(app)
             .post(`/api/exchange/${event._id}/users/link`)
@@ -202,7 +210,7 @@ describe('Integration: clienti del banco cambio (elenco, collegamento, correzion
     it('correzione del saldo: accredito senza movimento di denaro', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin');
+        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin', event._id.toString());
 
         const wallet = await EventUserModel.create({ eventId: event._id, userId: null, balance: 0 });
 
@@ -227,7 +235,7 @@ describe('Integration: clienti del banco cambio (elenco, collegamento, correzion
         app = createTestApp();
         const event = await createEvent();
         const otherEvent = await createEvent();
-        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin');
+        const cookie = await createSessionFor((await createUser('Cassa', 'Tester'))._id.toString(), 'exchange-admin', event._id.toString());
 
         const wallet = await EventUserModel.create({ eventId: event._id, userId: null, balance: 5 });
         const foreign = await EventUserModel.create({ eventId: otherEvent._id, userId: null, balance: 50 });

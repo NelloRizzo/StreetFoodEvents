@@ -3,13 +3,13 @@ import * as argon2 from 'argon2';
 import * as qrcode from 'qrcode';
 
 import { env } from '../config/env';
-import { RoleModel } from '../models/role.model';
 import { SessionModel } from '../models/session.model';
 import { StandModel } from '../models/stand.model';
 import { StationModel } from '../models/station.model';
 import { UserModel } from '../models/user.model';
 import { UserRoleModel } from '../models/user-role.model';
 import { UserStationModel } from '../models/user-station.model';
+import { assignmentIsCurrent, getScopeAssignments } from '../services/authorization-scope.service';
 import { deleteImage } from '../services/cloudinary-upload.service';
 import { sendActivationEmail } from '../services/email.service';
 import { enforceActiveSessionLimit, revokeUserSessions } from '../services/session-lifecycle.service';
@@ -63,26 +63,17 @@ function isValidAvatar(value: unknown): boolean {
 const DUMMY_PASSWORD_HASH_PROMISE = argon2.hash('dummy-password-for-login-timing');
 
 async function getUserAdminInfo(userId: string) {
-  const platformRoleIds = await RoleModel.find({ scope: 'platform' }).distinct('_id');
-  const eventRoleIds = await RoleModel.find({ scope: 'event' }).distinct('_id');
-
-  const userRoles = await UserRoleModel.find({
-    userId,
-    roleId: { $in: [...platformRoleIds, ...eventRoleIds] },
-    isActive: true
-  });
-
-  const isPlatformAdmin = userRoles.some((ur) =>
-    platformRoleIds.some((id) => id.toString() === ur.roleId.toString())
+  /* SEC-22: flag admin per slug esplicito (non per scope) e solo su
+   * assegnazioni correnti: writer/blog-admin non sono admin, un ruolo scaduto
+   * o non ancora valido non conferisce privilegi. */
+  const assignments = await getScopeAssignments(userId);
+  const isPlatformAdmin = assignments.some((a) => a.slug === 'platform-admin');
+  const eventAdminAssignments = assignments.filter(
+    (a) => a.slug === 'event-admin' && a.scope === 'event' && a.eventId
   );
+  const adminEventIds = [...new Set(eventAdminAssignments.map((a) => a.eventId!))];
 
-  const eventScopedRoles = userRoles.filter((ur) =>
-    eventRoleIds.some((id) => id.toString() === ur.roleId.toString()) && ur.eventId
-  );
-
-  const adminEventIds = [...new Set(eventScopedRoles.map((ur) => ur.eventId!.toString()))];
-
-  return { isPlatformAdmin, isEventAdmin: eventScopedRoles.length > 0, adminEventIds };
+  return { isPlatformAdmin, isEventAdmin: adminEventIds.length > 0, adminEventIds };
 }
 
 async function toAuthUserResponse(user: {
@@ -466,20 +457,26 @@ export async function getMyRoles(req: Request, res: Response) {
   const userId = req.user.id;
 
   const userRoles = await UserRoleModel.find({ userId, isActive: true })
-    .populate<{ roleId: { _id: string; slug: string; scope: string; name: string } }>('roleId', 'slug scope name');
+    .populate<{ roleId: { _id: string; slug: string; scope: string; name: string } | null }>({
+      path: 'roleId',
+      match: { isActive: true },
+      select: 'slug scope name'
+    });
 
-  const roles = userRoles.map((ur) => ({
-    roleId: ur.roleId._id.toString(),
-    slug: ur.roleId.slug,
-    scope: ur.roleId.scope,
-    name: ur.roleId.name,
-    eventId: ur.eventId?.toString() ?? null,
-    standId: ur.standId?.toString() ?? null,
-  }));
+  const roles = userRoles
+    .filter((ur) => ur.roleId && assignmentIsCurrent(ur))
+    .map((ur) => ({
+      roleId: ur.roleId!._id.toString(),
+      slug: ur.roleId!.slug,
+      scope: ur.roleId!.scope,
+      name: ur.roleId!.name,
+      eventId: ur.eventId?.toString() ?? null,
+      standId: ur.standId?.toString() ?? null,
+    }));
 
   return res.status(200).json({
-    isPlatformAdmin: roles.some((r) => r.scope === 'platform'),
-    isEventAdmin: roles.some((r) => r.scope === 'event'),
+    isPlatformAdmin: roles.some((r) => r.slug === 'platform-admin'),
+    isEventAdmin: roles.some((r) => r.slug === 'event-admin' && r.scope === 'event'),
     roles,
   });
 }
@@ -491,33 +488,24 @@ export async function getMyStands(req: Request, res: Response) {
 
   const userId = req.user.id;
 
-  // Platform admins operate on EVERY stand regardless of explicit role links
-  const platformRoleIds = await RoleModel.find({ scope: 'platform' }).distinct('_id');
-  const isPlatformAdmin = !!(await UserRoleModel.findOne({
-    userId,
-    roleId: { $in: platformRoleIds },
-    isActive: true
-  }));
+  const assignments = await getScopeAssignments(userId);
+
+  // Solo platform-admin opera su TUTTI gli stand, indipendentemente dai link.
+  const isPlatformAdmin = assignments.some((a) => a.slug === 'platform-admin');
 
   // Stand-level roles → specific stand IDs
-  const standRoleIds = await RoleModel.find({ scope: 'stand' }).distinct('_id');
-  const userStandRoles = await UserRoleModel.find({
-    userId,
-    roleId: { $in: standRoleIds },
-    standId: { $ne: null },
-    isActive: true
-  });
-  const roleStandIds = new Set(userStandRoles.map((ur) => ur.standId!.toString()));
+  const roleStandIds = new Set(
+    assignments
+      .filter((a) => a.scope === 'stand' && a.standId)
+      .map((a) => a.standId!)
+  );
 
   // Event-level roles → all stands for those events
-  const eventRoleIds = await RoleModel.find({ scope: 'event' }).distinct('_id');
-  const userEventRoles = await UserRoleModel.find({
-    userId,
-    roleId: { $in: eventRoleIds },
-    eventId: { $ne: null },
-    isActive: true
-  });
-  const eventIds = [...new Set(userEventRoles.map((ur) => ur.eventId!.toString()))];
+  const eventIds = [...new Set(
+    assignments
+      .filter((a) => a.scope === 'event' && a.eventId)
+      .map((a) => a.eventId!)
+  )];
 
   const eventStands = eventIds.length > 0
     ? await StandModel.find({ eventIds: { $in: eventIds } })

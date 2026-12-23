@@ -5,13 +5,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { hasRole } from '../../middlewares/role.middleware';
 import { RoleModel } from '../../models/role.model';
+import { StandModel } from '../../models/stand.model';
 import { UserRoleModel } from '../../models/user-role.model';
 
 /* Il middleware da' per scontato che `req.user` sia gia' impostato
  * (lo fa authMiddleware): qui lo simuliamo per testare il guard da solo. */
 const USER_ID = new Types.ObjectId();
 
-function makeApp() {
+function makeApp(
+    guard = hasRole(['stand-cashier'], { eventParam: 'eventId', standParam: 'standId' })
+) {
     const app = express();
     app.use((req, _res, next) => {
         (req as express.Request & { user?: unknown }).user = {
@@ -23,7 +26,6 @@ function makeApp() {
     });
 
     /* Route con ENTRAMBI i parametri: e' il caso in cui il guard era rotto. */
-    const guard = hasRole(['stand-cashier'], { eventParam: 'eventId', standParam: 'standId' });
     app.get('/api/probe/:eventId/stands/:standId', guard, (_req, res) => {
         res.json({ ok: true });
     });
@@ -33,41 +35,75 @@ function makeApp() {
 
 async function assign(
     slug: string,
-    scopes: { eventId?: Types.ObjectId; standId?: Types.ObjectId } = {},
-    isActive = true
+    scopes: {
+        eventId?: Types.ObjectId;
+        standId?: Types.ObjectId;
+        startsAt?: Date | null;
+        endsAt?: Date | null;
+    } = {},
+    opts: { isActive?: boolean; roleScope?: 'platform' | 'event' | 'stand'; roleActive?: boolean } = {}
 ) {
-    const role = await RoleModel.create({ name: `Role ${slug}`, slug, scope: 'stand', permissions: ['manage'] });
-    await UserRoleModel.create({ userId: USER_ID, roleId: role._id, isActive, ...scopes });
+    const role = await RoleModel.create({
+        name: `Role ${slug} ${Math.random()}`,
+        slug,
+        scope: opts.roleScope ?? 'stand',
+        permissions: ['manage'],
+        isActive: opts.roleActive ?? true
+    });
+    await UserRoleModel.create({
+        userId: USER_ID,
+        roleId: role._id,
+        isActive: opts.isActive ?? true,
+        ...scopes
+    });
+    return role;
 }
 
-describe('Middleware: hasRole con scope evento E stand', () => {
+describe('Middleware: hasRole con scope evento E stand (SEC-22)', () => {
     const app = makeApp();
     const eventA = new Types.ObjectId();
     const eventB = new Types.ObjectId();
-    const standA = new Types.ObjectId();
-    const standB = new Types.ObjectId();
+    let standA: Types.ObjectId;
+    let standB: Types.ObjectId;
 
+    /* Gli stand sono documenti reali collegati a eventA: la guardia con
+     * eventParam + standParam verifica l'appartenenza tramite Stand.eventIds. */
     beforeEach(async () => {
-        // La pulizia delle collection e' globale (helpers/setup.ts).
+        standA = (await StandModel.create({ name: 'Stand A', eventIds: [eventA] }))._id;
+        standB = (await StandModel.create({ name: 'Stand B', eventIds: [eventA] }))._id;
     });
 
-    it('ruolo senza scope (globale) passa su entrambi i parametri', async () => {
+    it('wildcard null NON autorizza un ruolo non platform-admin', async () => {
         await assign('stand-cashier');
 
         const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
+        expect(res.status).toBe(403);
+    });
+
+    it('wildcard null autorizza SOLO platform-admin (se richiesto dal guard)', async () => {
+        await assign('platform-admin', {}, { roleScope: 'platform' });
+
+        const adminApp = makeApp(
+            hasRole(['stand-cashier', 'platform-admin'], { eventParam: 'eventId', standParam: 'standId' })
+        );
+        const res = await request(adminApp).get(`/api/probe/${eventA}/stands/${standA}`);
         expect(res.status).toBe(200);
     });
 
-    it('ruolo con scope stand ma senza evento passa: lo scope evento non e\' impostato', async () => {
+    it('ruolo scope stand (senza eventId) passa SOLO se lo stand appartiene all\'evento', async () => {
         await assign('stand-cashier', { standId: standA });
 
-        const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
-        expect(res.status).toBe(200);
+        const ok = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
+        expect(ok.status).toBe(200);
+
+        /* Lo stesso ruolo non puo' essere usato con l'evento B nell'URL. */
+        const cross = await request(app).get(`/api/probe/${eventB}/stands/${standA}`);
+        expect(cross.status).toBe(403);
     });
 
-    /* Il bug: i due scope erano due chiavi $or NELLO STESSO oggetto, quindi la
-     * seconda sovrascriveva la prima e lo scope evento non veniva controllato:
-     * un ruolo legato all'evento B passava la route dell'evento A. */
+    /* Il bug storico: i due scope erano due chiavi $or NELLO STESSO oggetto,
+     * quindi la seconda sovrascriveva la prima e lo scope evento non veniva
+     * controllato: un ruolo legato all'evento B passava la route dell'evento A. */
     it('ruolo legato a un ALTRO evento viene respinto (cross-event)', async () => {
         await assign('stand-cashier', { eventId: eventB, standId: standA });
 
@@ -89,27 +125,116 @@ describe('Middleware: hasRole con scope evento E stand', () => {
         expect(res.status).toBe(200);
     });
 
-    /* event-admin viene aggiunto agli slug ammessi quando c'e' eventParam. */
+    /* event-admin viene aggiunto agli slug ammessi quando c'e' eventParam e,
+     * su una route con standParam, deve risultare legato all'evento dello stand. */
     it('event-admin dell\'evento richiesto passa', async () => {
-        const role = await RoleModel.create({ name: 'Role event-admin', slug: 'event-admin', scope: 'event', permissions: ['manage'] });
-        await UserRoleModel.create({ userId: USER_ID, roleId: role._id, eventId: eventA, isActive: true });
+        await assign('event-admin', { eventId: eventA }, { roleScope: 'event' });
 
         const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
         expect(res.status).toBe(200);
     });
 
     it('event-admin di un altro evento viene respinto', async () => {
-        const role = await RoleModel.create({ name: 'Role event-admin 2', slug: 'event-admin', scope: 'event', permissions: ['manage'] });
-        await UserRoleModel.create({ userId: USER_ID, roleId: role._id, eventId: eventB, isActive: true });
+        await assign('event-admin', { eventId: eventB }, { roleScope: 'event' });
 
         const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
         expect(res.status).toBe(403);
     });
 
     it('ruolo disattivato viene respinto', async () => {
-        await assign('stand-cashier', { eventId: eventA, standId: standA }, false);
+        await assign('stand-cashier', { eventId: eventA, standId: standA }, { isActive: false });
 
         const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
+        expect(res.status).toBe(403);
+    });
+
+    it('ruolo disattivato nel catalogo viene respinto', async () => {
+        await assign('stand-cashier', { eventId: eventA, standId: standA }, { roleActive: false });
+
+        const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
+        expect(res.status).toBe(403);
+    });
+
+    it('assegnazione scaduta non autorizza', async () => {
+        await assign('stand-cashier', {
+            eventId: eventA,
+            standId: standA,
+            endsAt: new Date(Date.now() - 60_000)
+        });
+
+        const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
+        expect(res.status).toBe(403);
+    });
+
+    it('assegnazione non ancora valida non autorizza', async () => {
+        await assign('stand-cashier', {
+            eventId: eventA,
+            standId: standA,
+            startsAt: new Date(Date.now() + 60_000)
+        });
+
+        const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
+        expect(res.status).toBe(403);
+    });
+
+    it('assegnazione con finestra aperta autorizza', async () => {
+        await assign('stand-cashier', {
+            eventId: eventA,
+            standId: standA,
+            startsAt: new Date(Date.now() - 60_000),
+            endsAt: new Date(Date.now() + 60_000)
+        });
+
+        const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
+        expect(res.status).toBe(200);
+    });
+
+    it('una riga con ruolo non ammesso non nasconde un\'altra riga valida', async () => {
+        await assign('event-cashier', { eventId: eventA, standId: standA }, { roleScope: 'event' });
+        await assign('stand-cashier', { eventId: eventA, standId: standA });
+
+        const res = await request(app).get(`/api/probe/${eventA}/stands/${standA}`);
+        expect(res.status).toBe(200);
+    });
+});
+
+describe('Middleware: hasRole su standParam deriva l\'evento dello stand', () => {
+    const app = makeApp(
+        hasRole(['platform-admin', 'event-admin', 'stand-admin'], { standParam: 'standId' })
+    );
+    const eventA = new Types.ObjectId();
+    const eventB = new Types.ObjectId();
+
+    it('event-admin dello stand passa', async () => {
+        const stand = await StandModel.create({ name: 'Stand A', eventIds: [eventA] });
+        await assign('event-admin', { eventId: eventA }, { roleScope: 'event' });
+
+        const res = await request(app).get(`/api/probe/${eventA}/stands/${stand._id}`);
+        expect(res.status).toBe(200);
+    });
+
+    it('event-admin di un altro evento non puo\' agire sullo stand', async () => {
+        const stand = await StandModel.create({ name: 'Stand B', eventIds: [eventA] });
+        await assign('event-admin', { eventId: eventB }, { roleScope: 'event' });
+
+        const res = await request(app).get(`/api/probe/${eventB}/stands/${stand._id}`);
+        expect(res.status).toBe(403);
+    });
+
+    it('stand-admin con standId coerente passa', async () => {
+        const stand = await StandModel.create({ name: 'Stand C', eventIds: [eventA] });
+        await assign('stand-admin', { standId: stand._id });
+
+        const res = await request(app).get(`/api/probe/${eventA}/stands/${stand._id}`);
+        expect(res.status).toBe(200);
+    });
+
+    it('stand-admin di un altro stand viene respinto', async () => {
+        const stand = await StandModel.create({ name: 'Stand D', eventIds: [eventA] });
+        const otherStand = await StandModel.create({ name: 'Stand E', eventIds: [eventA] });
+        await assign('stand-admin', { standId: otherStand._id });
+
+        const res = await request(app).get(`/api/probe/${eventA}/stands/${stand._id}`);
         expect(res.status).toBe(403);
     });
 });

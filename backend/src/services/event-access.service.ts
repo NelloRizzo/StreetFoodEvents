@@ -1,9 +1,8 @@
-import { RoleModel } from '@/models/role.model';
 import { StandModel } from '@/models/stand.model';
-import { UserRoleModel } from '@/models/user-role.model';
+import { getScopeAssignments } from '@/services/authorization-scope.service';
 
 export type EventAccess = {
-    /** true se l'utente ha almeno un ruolo di scope platform (es. platform-admin). */
+    /** true se l'utente ha il ruolo `platform-admin` (slug esplicito). */
     isPlatform: boolean;
     /** eventId dei ruoli di scope event. */
     fromEventRoles: string[];
@@ -18,25 +17,26 @@ export type EventAccess = {
  *
  * Un event-admin (o qualunque ruolo di scope event) vede SOLO gli eventi su cui
  * ha ruoli: chi non ha ruoli su un evento non deve vederselo elencato da
- * nessuna parte. I ruoli di scope platform vedono invece tutto.
+ * nessuna parte. Solo `platform-admin` (slug esplicito, non qualunque ruolo di
+ * scope platform come writer/blog-admin) vede tutto. Le assegnazioni scadute,
+ * future o con ruolo disattivato non contano.
  */
 export async function getEventAccess(userId: string): Promise<EventAccess> {
-    const platformRoleIds = await RoleModel.find({ scope: 'platform' }).distinct('_id');
-    const isPlatform = platformRoleIds.length > 0
-        ? !!(await UserRoleModel.findOne({ userId, roleId: { $in: platformRoleIds }, isActive: true }))
-        : false;
+    const assignments = await getScopeAssignments(userId);
 
-    const eventRoleIds = await RoleModel.find({ scope: 'event' }).distinct('_id');
-    const userEventRoles = eventRoleIds.length > 0
-        ? await UserRoleModel.find({ userId, roleId: { $in: eventRoleIds }, eventId: { $ne: null }, isActive: true })
-        : [];
-    const fromEventRoles = [...new Set(userEventRoles.map((ur) => ur.eventId!.toString()))];
+    const isPlatform = assignments.some((a) => a.slug === 'platform-admin');
 
-    const standRoleIds = await RoleModel.find({ scope: 'stand' }).distinct('_id');
-    const userStandRoles = standRoleIds.length > 0
-        ? await UserRoleModel.find({ userId, roleId: { $in: standRoleIds }, standId: { $ne: null }, isActive: true })
-        : [];
-    const standIds = [...new Set(userStandRoles.map((ur) => ur.standId!.toString()))];
+    const fromEventRoles = [...new Set(
+        assignments
+            .filter((a) => a.scope === 'event' && a.eventId)
+            .map((a) => a.eventId!)
+    )];
+
+    const standIds = [...new Set(
+        assignments
+            .filter((a) => a.scope === 'stand' && a.standId)
+            .map((a) => a.standId!)
+    )];
 
     let fromStandRoles: string[] = [];
     if (standIds.length > 0) {
@@ -48,7 +48,7 @@ export async function getEventAccess(userId: string): Promise<EventAccess> {
         isPlatform,
         fromEventRoles,
         fromStandRoles,
-        hasEventRole: userEventRoles.length > 0
+        hasEventRole: fromEventRoles.length > 0
     };
 }
 

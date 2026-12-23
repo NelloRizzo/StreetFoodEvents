@@ -5,6 +5,11 @@ import { EventModel } from '../models/event.model';
 import { OrderModel } from '../models/order.model';
 import { StandModel } from '../models/stand.model';
 import {
+    getScopeAssignments,
+    hasEventAssignment,
+    hasPlatformAssignment
+} from '../services/authorization-scope.service';
+import {
     emptySettlementBuckets,
     getEarnedCreditsByStand,
     getSettlementBucketsByStand,
@@ -578,24 +583,10 @@ export async function compareEvents(req: Request, res: Response) {
     }
 
     const userId = req.user?.id;
-    let isPlatformAdmin = false;
-    if (userId) {
-        const { UserRoleModel } = await import('../models/user-role.model');
-        const roles = await UserRoleModel.find({ userId, isActive: true }).populate('roleId').lean();
-        isPlatformAdmin = roles.some((ur) => {
-            const role = ur.roleId as { scope?: string; slug?: string } | null;
-            return role?.scope === 'platform' && role?.slug === 'platform-admin';
-        });
-    }
-    if (!isPlatformAdmin) {
-        const { UserRoleModel } = await import('../models/user-role.model');
+    const assignments = userId ? await getScopeAssignments(userId) : [];
+    if (!hasPlatformAssignment(assignments)) {
         for (const id of ids) {
-            const hasAccess = await UserRoleModel.exists({
-                userId,
-                eventId: new Types.ObjectId(id),
-                isActive: true,
-            });
-            if (!hasAccess) {
+            if (!hasEventAssignment(assignments, id, ['event-admin', 'event-cashier'])) {
                 return res.status(403).json({ message: 'Accesso negato a uno degli eventi' });
             }
         }

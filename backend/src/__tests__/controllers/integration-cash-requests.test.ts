@@ -23,7 +23,7 @@ import { createTestApp } from '../helpers/test-app';
 
 let app: Express;
 
-async function createExchangeAdmin() {
+async function createExchangeAdmin(eventId: string) {
     const user = await UserModel.create({
         firstName: 'Cassa',
         lastName: 'Master',
@@ -32,13 +32,15 @@ async function createExchangeAdmin() {
         isActive: true
     });
 
+    /* In produzione exchange-admin e' scope event: il fixture deve rispecchiarlo
+     * (un ruolo platform con scope null non e' piu' un wildcard). */
     const role = await RoleModel.create({
         name: 'exchange-admin',
         slug: 'exchange-admin',
-        scope: 'platform',
+        scope: 'event',
         permissions: ['manage']
     });
-    await UserRoleModel.create({ userId: user._id, roleId: role._id, isActive: true });
+    await UserRoleModel.create({ userId: user._id, roleId: role._id, eventId, isActive: true });
 
     const sessionToken = generateSessionToken();
     await SessionModel.create({
@@ -80,7 +82,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('crea una richiesta euro e la elenca con nome cassa e operatore', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie, user } = await createExchangeAdmin();
+        const { cookie, user } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -111,7 +113,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('richiesta senza importi: generica, la master decide quanto consegnare', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const res = await request(app)
@@ -128,7 +130,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('deduplica: seconda richiesta aperta stessa cassa e valuta restituisce 200 duplicate', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const first = await request(app)
@@ -151,7 +153,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('both ed euro sono valute diverse: nessun dedup', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         await request(app)
@@ -170,7 +172,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('dopo la consegna la richiesta resta bloccata finche\' la postazione non conferma', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const first = await request(app)
@@ -212,7 +214,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('la postazione puo\' confermare dopo la presa in carico, prima della consegna', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -243,7 +245,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('una richiesta in attesa non puo\' essere confermata dalla postazione', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -262,7 +264,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('preso in carico e poi consegna: registra i movimenti in ingresso nella cassa', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -300,7 +302,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('consegna both: puo consegnare euro e crediti insieme', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -324,7 +326,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('consegna both senza importi non registra una consegna vuota (400)', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -342,7 +344,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('richiesta solo crediti non accetta deliveredEuro e richiede la valuta giusta', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -366,7 +368,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('richiesta annullata non e piu modificabile e non genera movimenti', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -393,7 +395,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('pending non e uno stato ammesso come target', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const created = await request(app)
@@ -411,7 +413,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('filtri per cassa, per stato e per periodo; pendingCount conta solo le aperte', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const cassaA = await openRegister(event._id.toString(), 'Cassa A');
         const cassaB = await openRegister(event._id.toString(), 'Cassa B');
 
@@ -460,7 +462,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('filtro stato non valido restituisce 400', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         const res = await request(app)
             .get(`/api/exchange/${event._id}/cash-requests?status=bogus`)
@@ -471,7 +473,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('cassa chiusa: richiesta non ammessa (400)', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
         register.status = 'closed';
         register.closedAt = new Date();
@@ -489,7 +491,7 @@ describe('Integration: richieste alla cassa master', () => {
         app = createTestApp();
         const event = await createEvent();
         const other = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const foreign = await openRegister(other._id.toString());
 
         const res = await request(app)
@@ -502,7 +504,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('importi misti, incoerenti col kind o negativi restituiscono 400', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const mixed = await request(app)
@@ -532,7 +534,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('kind non valido o cassa mancante restituiscono 400', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString());
 
         const badKind = await request(app)
@@ -552,7 +554,7 @@ describe('Integration: richieste alla cassa master', () => {
         app = createTestApp();
         const event = await createEvent();
         const other = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         const badId = await request(app)
             .patch(`/api/exchange/${event._id}/cash-requests/not-an-id`)
@@ -560,11 +562,13 @@ describe('Integration: richieste alla cassa master', () => {
             .send({ status: 'cancelled' });
         expect(badId.status).toBe(400);
 
+        /* Con SEC-22 l'admin dell'evento A non puo' nemmeno raggiungere la
+         * route dell'evento B: la guardia risponde 403 prima del controller. */
         const foreign = await request(app)
             .patch(`/api/exchange/${other._id}/cash-requests/${new Types.ObjectId()}`)
             .set('Cookie', cookie)
             .send({ status: 'cancelled' });
-        expect(foreign.status).toBe(404);
+        expect(foreign.status).toBe(403);
     });
 
     it('401 senza sessione su list e create', async () => {
@@ -584,7 +588,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('PATCH imposta e azzera lowThreshold senza toccare il nome', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const register = await openRegister(event._id.toString(), 'Banco Nord');
 
         const set = await request(app)
@@ -623,7 +627,7 @@ describe('Integration: richieste alla cassa master', () => {
     it('rinomina ancora funziona e il 409 name_taken resta invariato', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const first = await openRegister(event._id.toString(), 'Cassa 1');
         await openRegister(event._id.toString(), 'Cassa 2');
 

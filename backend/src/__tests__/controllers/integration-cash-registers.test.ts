@@ -1,6 +1,7 @@
 import * as argon2 from 'argon2';
 import type { Express } from 'express';
 import request from 'supertest';
+import { Types } from 'mongoose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/services/email.service', () => ({
@@ -28,7 +29,7 @@ import { createTestApp } from '../helpers/test-app';
 
 let app: Express;
 
-async function createExchangeAdmin() {
+async function createExchangeAdmin(eventId: string) {
     const user = await UserModel.create({
         firstName: 'Cassa',
         lastName: 'Tester',
@@ -37,13 +38,15 @@ async function createExchangeAdmin() {
         isActive: true
     });
 
+    /* In produzione exchange-admin e' scope event: il fixture deve rispecchiarlo
+     * (un ruolo platform con scope null non e' piu' un wildcard). */
     const role = await RoleModel.create({
         name: 'exchange-admin',
         slug: 'exchange-admin',
-        scope: 'platform',
+        scope: 'event',
         permissions: ['manage']
     });
-    await UserRoleModel.create({ userId: user._id, roleId: role._id, isActive: true });
+    await UserRoleModel.create({ userId: user._id, roleId: role._id, eventId, isActive: true });
 
     const sessionToken = generateSessionToken();
     await SessionModel.create({
@@ -79,7 +82,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('opens a cassa, auto-names it Cassa 1 and lists it', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         const open = await request(app)
             .post(`/api/exchange/${event._id}/cash-registers`)
@@ -101,7 +104,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('rejects a duplicate open name with 409 name_taken', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         await request(app)
             .post(`/api/exchange/${event._id}/cash-registers`)
@@ -119,7 +122,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('force-closes the duplicate and reopens on the current machine', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         const first = await request(app)
             .post(`/api/exchange/${event._id}/cash-registers`)
@@ -143,7 +146,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('la cassa riaperta eredita le soglie di sicurezza (chiudere/riaprire non spegne l\'invio automatico)', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         const first = await request(app)
             .post(`/api/exchange/${event._id}/cash-registers`)
@@ -196,7 +199,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('renames a cassa and rejects collisions', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         const a = await request(app)
             .post(`/api/exchange/${event._id}/cash-registers`)
@@ -226,7 +229,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('closes a cassa and forbids operations on it', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const wallet = await createAnonymousWallet(event._id.toString());
 
         const open = await request(app)
@@ -256,7 +259,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('attributes top-ups, refunds and float to the cassa balance', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const wallet = await createAnonymousWallet(event._id.toString());
 
         const open = await request(app)
@@ -304,7 +307,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('attributes movements to a specific cassa', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         const a = await request(app)
             .post(`/api/exchange/${event._id}/cash-registers`)
@@ -334,7 +337,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('computes the master report with configurable since counts', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const wallet = await createAnonymousWallet(event._id.toString());
 
         const open = await request(app)
@@ -386,7 +389,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('close-all chiude ogni cassa aperta e lascia intatte le chiuse', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         /* Nomi diversi: force chiude l'altra cassa solo in caso di conflitto di
          * nome, quindi qui le due restano entrambe aperte. */
@@ -421,22 +424,25 @@ describe('Integration: cash registers (multi-cassa)', () => {
         expect(again.status).toBe(200);
         expect(again.body.closedRegisters).toBe(0);
 
-        /* Un altro evento non viene toccato. */
+        /* Un altro evento non viene toccato (e l'admin dell'evento A non puo'
+         * aprire casse sull'evento B: SEC-22 scope stretto). */
         const otherEvent = await createEvent();
-        const otherReg = await request(app)
-            .post(`/api/exchange/${otherEvent._id}/cash-registers`)
-            .set('Cookie', cookie)
-            .send({ name: 'Altro banco' });
-        expect(otherReg.status).toBe(201);
+        const otherReg = await CashRegisterModel.create({
+            eventId: otherEvent._id,
+            name: 'Altro banco',
+            status: 'open',
+            openedByUserId: new Types.ObjectId(),
+            openedAt: new Date()
+        });
         await request(app).post(`/api/exchange/${event._id}/cash-registers/close-all`).set('Cookie', cookie);
-        const untouched = await CashRegisterModel.findById(otherReg.body.item.id);
+        const untouched = await CashRegisterModel.findById(otherReg._id);
         expect(untouched!.status).toBe('open');
     });
 
     it('azzeramento totale: chiude tutte le casse e cancella fisicamente le transazioni', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const wallet = await createAnonymousWallet(event._id.toString());
 
         const a = await request(app)
@@ -502,7 +508,7 @@ describe('Integration: cash registers (multi-cassa)', () => {
     it('legacy exchanges (without cashRegisterId) keep working', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const wallet = await createAnonymousWallet(event._id.toString());
 
         const bal = await request(app)

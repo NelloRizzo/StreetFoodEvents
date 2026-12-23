@@ -24,7 +24,7 @@ import { createTestApp } from '../helpers/test-app';
 
 let app: Express;
 
-async function createExchangeAdmin() {
+async function createExchangeAdmin(eventId: string) {
     const user = await UserModel.create({
         firstName: 'Cambio',
         lastName: 'Tester',
@@ -33,13 +33,15 @@ async function createExchangeAdmin() {
         isActive: true
     });
 
+    /* In produzione exchange-admin e' scope event: il fixture deve rispecchiarlo
+     * (un ruolo platform con scope null non e' piu' un wildcard). */
     const role = await RoleModel.create({
         name: 'exchange-admin',
         slug: 'exchange-admin',
-        scope: 'platform',
+        scope: 'event',
         permissions: ['manage']
     });
-    await UserRoleModel.create({ userId: user._id, roleId: role._id, isActive: true });
+    await UserRoleModel.create({ userId: user._id, roleId: role._id, eventId, isActive: true });
 
     const sessionToken = generateSessionToken();
     await SessionModel.create({
@@ -86,7 +88,7 @@ describe('Integration: cash register float and movements', () => {
     it('validates float and movement payloads', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         const resBadFloat = await request(app)
             .post(`/api/exchange/${event._id}/cash-float`)
@@ -116,7 +118,7 @@ describe('Integration: cash register float and movements', () => {
     it('computes separate euro and credits content from float, top-ups and movements', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
         const wallet = await createAnonymousWallet(event._id.toString());
 
         await request(app)
@@ -168,7 +170,7 @@ describe('Integration: cash register float and movements', () => {
     it('lists cash movements paginated', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         for (let i = 1; i <= 3; i += 1) {
             await request(app)
@@ -188,7 +190,7 @@ describe('Integration: cash register float and movements', () => {
     it('saldo di un singolo wallet: rilettura leggera per il polling', async () => {
         app = createTestApp();
         const event = await createEvent();
-        const { cookie } = await createExchangeAdmin();
+        const { cookie } = await createExchangeAdmin(event._id.toString());
 
         /* Il wallet generico e' quello anonimo senza nome, default delle operazioni. */
         const users = await request(app)
@@ -234,9 +236,11 @@ describe('Integration: cash register float and movements', () => {
             .get(`/api/exchange/${event._id}/users/not-an-id/balance`)
             .set('Cookie', cookie)).status).toBe(400);
 
+        /* Un exchange-admin dell'evento A non ha alcun ruolo sull'evento B:
+         * con lo scope stretto SEC-22 la guardia risponde 403 prima del controller. */
         const otherEvent = await createEvent();
         expect((await request(app)
             .get(`/api/exchange/${otherEvent._id}/users/${generic.id}/balance`)
-            .set('Cookie', cookie)).status).toBe(404);
+            .set('Cookie', cookie)).status).toBe(403);
     });
 });

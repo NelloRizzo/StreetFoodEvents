@@ -16,7 +16,7 @@ function toIdString(value: unknown): string | null {
     return Types.ObjectId.isValid(id) ? id : null;
 }
 
-function assignmentIsCurrent(assignment: { startsAt?: Date | null; endsAt?: Date | null }): boolean {
+export function assignmentIsCurrent(assignment: { startsAt?: Date | null; endsAt?: Date | null }): boolean {
     const now = Date.now();
     if (assignment.startsAt && assignment.startsAt.getTime() > now) return false;
     if (assignment.endsAt && assignment.endsAt.getTime() < now) return false;

@@ -1,7 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
 import { Types } from 'mongoose';
 
-import { UserRoleModel } from '@/models/user-role.model';
+import { RoleModel } from '@/models/role.model';
+import {
+    getScopeAssignments,
+    getStandEventIds,
+    type ScopeAssignment
+} from '@/services/authorization-scope.service';
 
 type RoleInput = string | string[];
 
@@ -16,8 +21,8 @@ type HasRoleOptions = {
  * path e non ha senso scegliere uno slug specifico.
  *
  * GOTCHA: non basta contare le righe in UserRole: una riga puo' avere `roleId`
- * disattivato o populato a null (ruolo cancellato). Si populano i ruoli attivi
- * e si verifica che ne resti almeno uno.
+ * disattivato/cancellato o una finestra startsAt/endsAt non valida. Si usa la
+ * stessa fonte unica di verifica delle assegnazioni correnti degli altri guard.
  */
 export function hasAnyActiveRole() {
     return async function hasAnyActiveRoleMiddleware(
@@ -30,21 +35,80 @@ export function hasAnyActiveRole() {
         }
 
         /* `findOne` qui sarebbe sbagliato: se la prima assegnazione ha il ruolo
-         * disattivato ma la seconda e' attiva, l'utente DEVE passare. Si leggono
-         * tutte le assegnazioni attive e basta che ne sopravviva una con il
-         * ruolo ancora attivo (popolato a null se il ruolo e' stato cancellato). */
-        const assignments = await UserRoleModel.find({ userId: req.user.id, isActive: true }).populate({
-            path: 'roleId',
-            match: { isActive: true },
-            select: 'slug scope isActive'
-        });
+         * disattivato ma la seconda e' attiva, l'utente DEVE passare. */
+        const assignments = await getScopeAssignments(req.user.id);
 
-        if (!assignments.some((assignment) => Boolean(assignment.roleId))) {
+        if (assignments.length === 0) {
             return res.status(403).json({ message: 'Insufficient role' });
         }
 
         return next();
     };
+}
+
+/**
+ * SEC-22: verifica di scope stretto per ogni assegnazione corrente.
+ *
+ * - `platform-admin` (slug esplicito) e' l'UNICO wildcard: puo' avere
+ *   `eventId`/`standId` null e agire su qualunque evento/stand.
+ * - Per tutti gli altri ruoli, `null`/assente NON e' wildcard: lo scope
+ *   assegnato deve coincidere con quello richiesto dalla route.
+ * - Su una route con `standParam` ma senza `eventParam`, un ruolo di scope
+ *   event (es. event-admin) e' ammesso solo se lo stand appartiene a uno degli
+ *   eventi assegnati (derivato da `Stand.eventIds`).
+ */
+function matchesScope(
+    assignment: ScopeAssignment,
+    params: { eventId: string | null; standId: string | null; standEventIds: string[] }
+): boolean {
+    if (assignment.slug === 'platform-admin') return true;
+
+    // Ruoli di piattaforma (writer, blog-admin) non hanno contesto evento/stand.
+    if (assignment.scope === 'platform') {
+        return !params.eventId && !params.standId;
+    }
+
+    if (params.eventId) {
+        /* Con eventId nel path lo scope evento e' stretto; per un ruolo stand
+         * l'eventId dell'assegnazione, se presente, deve coincidere. */
+        if (assignment.scope === 'event' && assignment.eventId !== params.eventId) {
+            return false;
+        }
+        if (
+            assignment.scope === 'stand'
+            && assignment.eventId
+            && assignment.eventId !== params.eventId
+        ) {
+            return false;
+        }
+        /* Su una route con entrambi gli scope, lo stand deve appartenere
+         * all'evento del path: ne' un ruolo stand puo' essere usato su un altro
+         * evento ne' un ruolo evento puo' toccare uno stand di un altro evento. */
+        if (
+            params.standId
+            && !params.standEventIds.includes(params.eventId)
+        ) {
+            return false;
+        }
+    }
+
+    if (params.standId) {
+        if (assignment.scope === 'stand') {
+            return assignment.standId === params.standId;
+        }
+        if (assignment.scope === 'event') {
+            return Boolean(
+                assignment.eventId && params.standEventIds.includes(assignment.eventId)
+            );
+        }
+        return false;
+    }
+
+    // Senza scope nel path, un'assegnazione evento/stand deve comunque avere
+    // il proprio id compilato (niente wildcard null per i non-platform-admin).
+    if (assignment.scope === 'event') return Boolean(assignment.eventId);
+    if (assignment.scope === 'stand') return Boolean(assignment.standId);
+    return false;
 }
 
 export function hasRole(
@@ -64,13 +128,13 @@ export function hasRole(
             });
         }
 
-        const eventId = options.eventParam
+        const eventId = (options.eventParam
             ? req.params[options.eventParam]
-            : null;
+            : null) ?? null;
 
-        const standId = options.standParam
+        const standId = (options.standParam
             ? req.params[options.standParam]
-            : null;
+            : null) ?? null;
 
         /* Un parametro di scope malformato non puo' autorizzare nessuno, quindi
          * si risponde 400 e si esce: senza questo controllo il valore grezzo
@@ -95,37 +159,30 @@ export function hasRole(
             ? [...requiredRoles, 'event-admin']
             : requiredRoles;
 
-        /* Ogni scope va in un $or DIVERSO, raccolto in un $and.
-         * GOTCHA: due chiavi $or nello STESSO oggetto si sovrascrivono a
-         * runtime (la seconda vince) e il primo scope verrebbe ignorato: su una
-         * route con eventParam E standParam non si controllava piu' l'evento.
-         * In $and le condizioni valgono sullo stesso documento, quindi un
-         * ruolo "solo stand" passa lo scope stand ma deve passare anche quello
-         * evento (e viceversa). */
-        const scopeClauses: Record<string, unknown>[] = [];
+        /* Si risolvono per PRIMI gli slug/id dei ruoli ammessi e attivi, poi si
+         * leggono TUTTE le assegnazioni correnti (startsAt/endsAt inclusi): il
+         * vecchio `findOne` + populate-match poteva dare falso 403 quando la
+         * prima riga aveva un ruolo non ammesso ma una seconda era valida. */
+        const allowedRoles = await RoleModel.find({
+            slug: { $in: allowedSlugs },
+            isActive: true
+        }).select('slug').lean();
+        const allowedSlugSet = new Set(allowedRoles.map((role) => role.slug));
 
-        if (eventId) {
-            scopeClauses.push({ $or: [{ eventId }, { eventId: { $exists: false } }, { eventId: null }] });
+        if (allowedSlugSet.size === 0) {
+            return res.status(403).json({ message: 'Insufficient role' });
         }
 
-        if (standId) {
-            scopeClauses.push({ $or: [{ standId }, { standId: { $exists: false } }, { standId: null }] });
-        }
+        const assignments = await getScopeAssignments(req.user.id);
+        const standEventIds = standId ? await getStandEventIds(standId) : [];
 
-        const userRole = await UserRoleModel.findOne({
-            userId: req.user.id,
-            isActive: true,
-            ...(scopeClauses.length > 0 ? { $and: scopeClauses } : {})
-        }).populate({
-            path: 'roleId',
-            match: {
-                slug: { $in: allowedSlugs },
-                isActive: true
-            },
-            select: 'slug scope isActive'
-        });
+        const authorized = assignments.some(
+            (assignment) =>
+                allowedSlugSet.has(assignment.slug)
+                && matchesScope(assignment, { eventId, standId, standEventIds })
+        );
 
-        if (!userRole || !userRole.roleId) {
+        if (!authorized) {
             return res.status(403).json({
                 message: 'Insufficient role'
             });
