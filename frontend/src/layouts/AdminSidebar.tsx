@@ -177,7 +177,7 @@ export function AdminSidebar({ isMobileOpen, onMobileClose, onSelectEvent }: Adm
               { label: 'Slideshow', to: publicAppPath(`/events/${selectedEvent!.id}/slideshow`), external: true, icon: '\u{1F39E}' } as SidebarItem,
             ]
             : []),
-          ...(isPlatformAdmin || canManagePhotos
+          ...(isPlatformAdmin
             ? [{ label: 'Cornici', to: '/admin/frames', icon: '\u{1F5BC}' } as SidebarItem]
             : []),
           ...(isPlatformAdmin

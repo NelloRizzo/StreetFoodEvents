@@ -76,6 +76,21 @@ async function assignPlatformAdmin(userId: string) {
     });
 }
 
+async function assignPhotoAdmin(userId: string) {
+    const role = await RoleModel.create({
+        name: 'Photo Admin',
+        slug: 'photo-admin',
+        scope: 'event',
+        permissions: ['photos']
+    });
+
+    await UserRoleModel.create({
+        userId,
+        roleId: role._id,
+        isActive: true
+    });
+}
+
 async function createAdvertisement(enabled = true, weight = 1) {
     return AdvertisementModel.create({
         name: 'Pubblicità',
@@ -317,4 +332,36 @@ describe('Integration: advertisements', () => {
             .set('Cookie', `sid=${sessionToken}`);
         expect(missing.status).toBe(404);
     });
-});
+});    it('denies photo-admin on global advertisement management (SEC-23)', async () => {
+        app = createTestApp();
+        const { user, sessionToken } = await createAuthSession();
+        await assignPhotoAdmin(user._id.toString());
+        const item = await createAdvertisement(true);
+
+        const manage = await request(app)
+            .get('/api/advertisements/manage')
+            .set('Cookie', `sid=${sessionToken}`);
+        expect(manage.status).toBe(403);
+
+        const create = await request(app)
+            .post('/api/advertisements')
+            .set('Cookie', `sid=${sessionToken}`)
+            .attach('image', Buffer.from('fake-image'), { filename: 'ad.jpg', contentType: 'image/jpeg' });
+        expect(create.status).toBe(403);
+
+        const patch = await request(app)
+            .patch(`/api/advertisements/${item._id}`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ enabled: false });
+        expect(patch.status).toBe(403);
+
+        const del = await request(app)
+            .delete(`/api/advertisements/${item._id}`)
+            .set('Cookie', `sid=${sessionToken}`);
+        expect(del.status).toBe(403);
+
+        const reset = await request(app)
+            .post('/api/advertisements/reset-appearances')
+            .set('Cookie', `sid=${sessionToken}`);
+        expect(reset.status).toBe(403);
+    });

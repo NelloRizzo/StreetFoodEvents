@@ -20,7 +20,7 @@ advertisementsRouter.get('/', asyncHandler(listEnabledAdvertisements));
 advertisementsRouter.post(
     '/reset-appearances',
     asyncHandler(authMiddleware),
-    asyncHandler(hasRole(['platform-admin', 'photo-admin'])),
+    asyncHandler(hasRole(['platform-admin'])),
     asyncHandler(resetAllAppearances)
 );
 
@@ -32,14 +32,14 @@ advertisementsRouter.post(
 advertisementsRouter.get(
     '/manage',
     asyncHandler(authMiddleware),
-    asyncHandler(hasRole(['platform-admin', 'photo-admin'])),
+    asyncHandler(hasRole(['platform-admin'])),
     asyncHandler(listAllAdvertisements)
 );
 
 advertisementsRouter.post(
     '/',
     asyncHandler(authMiddleware),
-    asyncHandler(hasRole(['platform-admin', 'photo-admin'])),
+    asyncHandler(hasRole(['platform-admin'])),
     multerImageUpload.single('image'),
     asyncHandler(createAdvertisement)
 );
@@ -47,13 +47,13 @@ advertisementsRouter.post(
 advertisementsRouter.patch(
     '/:advertisementId',
     asyncHandler(authMiddleware),
-    asyncHandler(hasRole(['platform-admin', 'photo-admin'])),
+    asyncHandler(hasRole(['platform-admin'])),
     asyncHandler(updateAdvertisement)
 );
 
 advertisementsRouter.delete(
     '/:advertisementId',
     asyncHandler(authMiddleware),
-    asyncHandler(hasRole(['platform-admin', 'photo-admin'])),
+    asyncHandler(hasRole(['platform-admin'])),
     asyncHandler(deleteAdvertisement)
 );
