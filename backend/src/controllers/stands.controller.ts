@@ -10,6 +10,22 @@ import { standAliasFromName } from '../utils/alias-slug';
 import { RoleModel } from '../models/role.model';
 import { UserRoleModel } from '../models/user-role.model';
 import { UsageContractModel } from '../models/usage-contract.model';
+import { getScopeAssignments } from '../services/authorization-scope.service';
+
+async function canManageEvent(userId: string, eventId: string): Promise<boolean> {
+    const assignments = await getScopeAssignments(userId);
+    return assignments.some((a) => a.slug === 'platform-admin' || (a.scope === 'event' && a.eventId === eventId));
+}
+
+async function assertCanManageEvents(userId: string, eventIds: string[]): Promise<string | null> {
+    const assignments = await getScopeAssignments(userId);
+    if (assignments.some((a) => a.slug === 'platform-admin')) return null;
+    for (const eventId of eventIds) {
+        const ok = assignments.some((a) => a.scope === 'event' && a.eventId === eventId);
+        if (!ok) return eventId;
+    }
+    return null;
+}
 
 function isValidObjectId(value: string | undefined): value is string {
     return value !== undefined && Types.ObjectId.isValid(value);
@@ -117,22 +133,28 @@ export async function createStand(req: Request, res: Response) {
     } = req.body;
 
     const eventIdList: string[] = Array.isArray(eventIds) ? eventIds : [];
-    const numbers = (await Promise.all(
-        eventIdList.map(async (eid) => {
-            if (!isValidObjectId(eid)) return null;
+    const validEventIds = eventIdList.filter((eid): eid is string => typeof eid === 'string' && isValidObjectId(eid));
+    if (req.user) {
+        const forbiddenEventId = await assertCanManageEvents(req.user.id, validEventIds);
+        if (forbiddenEventId) {
+            return res.status(403).json({ message: 'Insufficient role for event scope' });
+        }
+    }
+        const numbers = (await Promise.all(
+        validEventIds.map(async (eid) => {
             return {
                 eventId: eid,
                 number: await nextStandNumber(eid)
             };
         })
-    )).filter((n): n is { eventId: string; number: number } => n !== null);
+    ));
 
     const stand = await StandModel.create({
         type: type ?? 'food',
         name,
         slogan: slogan ?? null,
         description: sanitizeHtmlContent(description),
-        eventIds: eventIdList,
+        eventIds: validEventIds,
         locations: Array.isArray(locations) ? locations : [],
         numbers,
         coverImage: coverImage ?? null,
@@ -207,6 +229,14 @@ export async function updateStand(req: Request, res: Response) {
         const oldEventIdStrings = (stand.eventIds || []).map((id) => id.toString());
         const addedEventIds = newEventIds.filter((id: string) => !oldEventIdStrings.includes(id));
         const removedEventIdStrings = oldEventIdStrings.filter((id: string) => !newEventIds.includes(id));
+
+        if (req.user) {
+            const changedEventIds = Array.from(new Set([...addedEventIds, ...removedEventIdStrings])).filter((eid): eid is string => typeof eid === 'string' && isValidObjectId(eid));
+            const forbiddenEventId = await assertCanManageEvents(req.user.id, changedEventIds);
+            if (forbiddenEventId) {
+                return res.status(403).json({ message: 'Insufficient role for event scope' });
+            }
+        }
 
         if (addedEventIds.length > 0) {
             for (const userOnStand of usersOnStand) {
@@ -337,6 +367,13 @@ export async function reorderStands(req: Request, res: Response) {
 
     if (!eventId || !isValidObjectId(eventId)) {
         return res.status(400).json({ message: 'Valid eventId is required' });
+    }
+
+    if (req.user) {
+        const canManage = await canManageEvent(req.user.id, String(eventId));
+        if (!canManage) {
+            return res.status(403).json({ message: 'Insufficient role for event scope' });
+        }
     }
     if (!Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ message: 'A non-empty items array is required' });

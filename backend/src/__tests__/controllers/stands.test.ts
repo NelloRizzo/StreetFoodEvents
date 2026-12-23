@@ -511,3 +511,61 @@ describe('Stands API', () => {
         expect(res.status).toBe(403);
     });
 });
+    it('denies event-admin from stand mutations outside their event scope (SEC-23)', async () => {
+        app = createTestApp();
+
+        const eventA = await EventModel.create({
+            name: 'Event A',
+            location: { label: 'A', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-06-01'),
+            endDate: new Date('2026-06-07'),
+            currencyName: 'EUR'
+        });
+        const eventB = await EventModel.create({
+            name: 'Event B',
+            location: { label: 'B', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-06-01'),
+            endDate: new Date('2026-06-07'),
+            currencyName: 'EUR'
+        });
+
+        const user = await UserModel.create({
+            firstName: 'Event',
+            lastName: 'Admin',
+            email: `ea-stand-${Date.now()}@test.com`,
+            passwordHash: await argon2.hash('Password123!'),
+            isActive: true
+        });
+        await assignRole(user._id, 'event-admin', 'event', { eventId: eventA._id });
+        const sessionToken = await createSessionFor(user);
+
+        const createRes = await request(app)
+            .post('/api/stands')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ name: 'Bad Stand', eventIds: [eventB._id.toString()] });
+        expect(createRes.status).toBe(403);
+
+        const standB = await StandModel.create({ name: 'Stand B', eventIds: [eventB._id], numbers: [{ eventId: eventB._id, number: 1 }] });
+
+        const reorderRes = await request(app)
+            .patch('/api/stands/reorder')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ eventId: eventB._id.toString(), items: [{ standId: standB._id.toString(), number: 1 }] });
+        expect(reorderRes.status).toBe(403);
+
+        const syncRes = await request(app)
+            .patch(`/api/stands/${standB._id}/sync-password`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ syncPassword: 'sync-pass-123' });
+        expect(syncRes.status).toBe(403);
+
+        const standA = await StandModel.create({ name: 'Stand A', eventIds: [eventA._id], numbers: [{ eventId: eventA._id, number: 1 }] });
+        const updateRes = await request(app)
+            .patch(`/api/stands/${standA._id}`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ eventIds: [eventA._id.toString(), eventB._id.toString()] });
+        expect(updateRes.status).toBe(403);
+
+        const after = await StandModel.findById(standA._id).lean();
+        expect((after?.eventIds ?? []).map((id) => id.toString())).toEqual([eventA._id.toString()]);
+    });
