@@ -9,6 +9,25 @@ import { POIModel } from '../models/poi.model';
 import { StandModel } from '../models/stand.model';
 import { EventModel } from '../models/event.model';
 import { ensureEventStarted } from '../utils/event-schedule';
+import { getScopeAssignments } from '../services/authorization-scope.service';
+
+async function canManageContestEvent(userId: string, eventId: string): Promise<boolean> {
+    const assignments = await getScopeAssignments(userId);
+    return assignments.some((a) => a.slug === 'platform-admin' || (a.scope === 'event' && a.eventId === eventId));
+}
+
+async function assertCanManageContestEvent(req: Request, eventId: string, res: Response): Promise<boolean> {
+    if (!req.user) {
+        res.status(401).json({ message: 'Authentication required' });
+        return false;
+    }
+    const ok = await canManageContestEvent(req.user.id, eventId);
+    if (!ok) {
+        res.status(403).json({ message: 'Insufficient role for event scope' });
+        return false;
+    }
+    return true;
+}
 
 /**
  * Gate "evento iniziato" per il contest.
@@ -144,11 +163,20 @@ async function listContestPois(req: Request, res: Response) {
         if (!isValidObjectId(req.query.eventId as string)) {
             return res.status(400).json({ message: 'Invalid eventId' });
         }
-        filter.eventId = req.query.eventId;
+        const eventId = req.query.eventId as string;
+        if (!await assertCanManageContestEvent(req, eventId, res)) return;
+        filter.eventId = eventId;
         // Il pool dei POI disponibili deve contenere TUTTI gli stand e i POI dell'evento.
         try {
-            await syncContestPoisForEvent(req.query.eventId as string);
+            await syncContestPoisForEvent(eventId);
         } catch { /* un errore di sync non deve rompere la lista */ }
+    } else {
+        // Senza eventId il listing sarebbe cross-evento: consentito solo a platform-admin.
+        if (!req.user) return res.status(401).json({ message: 'Authentication required' });
+        const assignments = await getScopeAssignments(req.user.id);
+        if (!assignments.some((a) => a.slug === 'platform-admin')) {
+            return res.status(400).json({ message: 'eventId is required' });
+        }
     }
     const items = await ContestPOIModel.find(filter).sort({ sequenceOrder: 1, name: 1 });
     return res.status(200).json({ items: items.map(toCpoiResponse) });
@@ -189,6 +217,7 @@ async function getContestPoi(req: Request, res: Response) {
     if (!poi) {
         return res.status(404).json({ message: 'Contest POI not found' });
     }
+    if (!await assertCanManageContestEvent(req, poi.eventId.toString(), res)) return;
     return res.status(200).json({ item: toCpoiResponse(poi) });
 }
 
@@ -197,6 +226,7 @@ async function createContestPoi(req: Request, res: Response) {
     if (!eventId || !isValidObjectId(eventId)) {
         return res.status(400).json({ message: 'Valid eventId is required' });
     }
+    if (!await assertCanManageContestEvent(req, String(eventId), res)) return;
     if (standId !== undefined && standId !== null && poiId !== undefined && poiId !== null) {
         return res.status(400).json({ message: 'Cannot link a contest POI to both a stand and a POI' });
     }
@@ -254,6 +284,7 @@ async function updateContestPoi(req: Request, res: Response) {
     if (!poi) {
         return res.status(404).json({ message: 'Contest POI not found' });
     }
+    if (!await assertCanManageContestEvent(req, poi.eventId.toString(), res)) return;
     const { name, hints, groups, sequenceOrder, standId, poiId: eventPoiId } = req.body;
     if (name !== undefined) poi.name = name.trim();
     if (hints !== undefined) poi.hints = Array.isArray(hints) ? hints.filter((h: string) => typeof h === 'string' && h.trim()).map((h: string) => h.trim()) : [];
@@ -314,10 +345,12 @@ async function deleteContestPoi(req: Request, res: Response) {
     if (!isValidObjectId(poiId)) {
         return res.status(400).json({ message: 'Invalid poi id' });
     }
-    const poi = await ContestPOIModel.findByIdAndDelete(poiId);
+    const poi = await ContestPOIModel.findById(poiId);
     if (!poi) {
         return res.status(404).json({ message: 'Contest POI not found' });
     }
+    if (!await assertCanManageContestEvent(req, poi.eventId.toString(), res)) return;
+    await ContestPOIModel.findByIdAndDelete(poiId);
     return res.status(204).send();
 }
 
@@ -428,6 +461,7 @@ async function createContest(req: Request, res: Response) {
     if (!eventId || !isValidObjectId(eventId)) {
         return res.status(400).json({ message: 'Valid eventId is required' });
     }
+    if (!await assertCanManageContestEvent(req, String(eventId), res)) return;
     if (!name || typeof name !== 'string' || !name.trim()) {
         return res.status(400).json({ message: 'Name is required' });
     }
@@ -495,6 +529,7 @@ async function updateContest(req: Request, res: Response) {
     if (!contest) {
         return res.status(404).json({ message: 'Contest not found' });
     }
+    if (!await assertCanManageContestEvent(req, contest.eventId.toString(), res)) return;
     const {
         name, description, startsAt, endsAt, durationMinutes,
         requireSequence, prizes, isActive, orderedPOIIds, pickConfig, poiHintSelections
@@ -577,10 +612,12 @@ async function deleteContest(req: Request, res: Response) {
     if (!isValidObjectId(contestId)) {
         return res.status(400).json({ message: 'Invalid contest id' });
     }
-    const contest = await ContestModel.findByIdAndDelete(contestId);
+    const contest = await ContestModel.findById(contestId);
     if (!contest) {
         return res.status(404).json({ message: 'Contest not found' });
     }
+    if (!await assertCanManageContestEvent(req, contest.eventId.toString(), res)) return;
+    await ContestModel.findByIdAndDelete(contestId);
     await ContestParticipationModel.deleteMany({ contestId });
     return res.status(204).send();
 }
@@ -594,6 +631,7 @@ async function startContest(req: Request, res: Response) {
     if (!contest) {
         return res.status(404).json({ message: 'Contest not found' });
     }
+    if (!await assertCanManageContestEvent(req, contest.eventId.toString(), res)) return;
 
     /* Avviare il contest prima del via aprirebbe la caccia ai POI su un evento
        che non c'e' ancora: le scansioni verrebbero comunque rifiutate, quindi il
@@ -861,6 +899,12 @@ async function awardPrize(req: Request, res: Response) {
         return res.status(400).json({ message: 'participantId is required' });
     }
 
+    const contest = await ContestModel.findById(contestId);
+    if (!contest) {
+        return res.status(404).json({ message: 'Contest not found' });
+    }
+    if (!await assertCanManageContestEvent(req, contest.eventId.toString(), res)) return;
+
     const participation = await ContestParticipationModel.findOne({ contestId, participantId });
     if (!participation) {
         return res.status(404).json({ message: 'Participation not found' });
@@ -908,6 +952,7 @@ async function getContestPoiQrCodes(req: Request, res: Response) {
     if (!contest) {
         return res.status(404).json({ message: 'Contest not found' });
     }
+    if (!await assertCanManageContestEvent(req, contest.eventId.toString(), res)) return;
 
     const uniquePoiIds = [...new Set(contest.orderedPOIIds.map((id) => id.toString()))];
     const pois = await ContestPOIModel.find({ _id: { $in: uniquePoiIds } });
