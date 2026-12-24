@@ -18,6 +18,21 @@ import {
 import { createTestApp } from '../helpers/test-app';
 
 let app: Express;
+async function createPlatformAdminSession() {
+    const user = await UserModel.create({
+        firstName: 'Platform',
+        lastName: 'Admin',
+        email: `pa-${Date.now()}-${Math.random().toString(36).slice(2)}@test.com`,
+        passwordHash: await argon2.hash('Password123!'),
+        isActive: true
+    });
+    const sessionToken = generateSessionToken();
+    await SessionModel.create({ userId: user._id, tokenHash: hashSessionToken(sessionToken), expiresAt: getSessionExpiryDate(), lastActivityAt: new Date() });
+    const role = await RoleModel.create({ name: 'Platform Admin', scope: 'platform', slug: 'platform-admin', permissions: [], isSystem: true, isActive: true });
+    await UserRoleModel.create({ userId: user._id, roleId: role._id, isActive: true });
+    return sessionToken;
+}
+
 
 async function createAuthSession(scope: 'admin' | 'stand') {
     const user = await UserModel.create({
@@ -634,7 +649,8 @@ describe('Integration — Stand Adhesions', () => {
 
     it('events: participationFee and deposit round-trip through create and read', async () => {
         app = createTestApp();
-        const { adminToken } = await setupEnvironment();
+        await setupEnvironment();
+        const adminToken = await createPlatformAdminSession();
 
         const createRes = await request(app)
             .post('/api/events')
@@ -660,7 +676,8 @@ describe('Integration — Stand Adhesions', () => {
 
     it('events: participationFeeDeadline and depositDeadline round-trip through create and read', async () => {
         app = createTestApp();
-        const { adminToken } = await setupEnvironment();
+        await setupEnvironment();
+        const adminToken = await createPlatformAdminSession();
 
         const createRes = await request(app)
             .post('/api/events')
@@ -828,7 +845,7 @@ describe('Integration — Stand Adhesions', () => {
     });
 
     it('approve: platform-admin without event-admin slug → 403', async () => {
-        const { event, stand } = await setupEnvironment();
+        const { event, stand, adminToken } = await setupEnvironment();
         const platformRole = await RoleModel.create({
             name: 'Platform Admin',
             scope: 'platform',
@@ -855,7 +872,7 @@ describe('Integration — Stand Adhesions', () => {
 
         const created = await request(app)
             .post(`/api/events/${event._id}/adhesions`)
-            .set('Cookie', [`sid=${sessionToken}`])
+            .set('Cookie', [`sid=${adminToken}`])
             .send(completePayload(stand._id.toString()));
         expect(created.status).toBe(201);
         const adhesionId = created.body.item.id;
@@ -866,9 +883,57 @@ describe('Integration — Stand Adhesions', () => {
         expect(approveRes.status).toBe(403);
     });
 
+    it('SEC-23: adhesion operations are bound to the event in path (cross-event id → 404)', async () => {
+        const { event, adminToken } = await setupEnvironment();
+        const otherEvent = await EventModel.create({
+            name: 'Other Wizard Event',
+            location: { label: 'Loc', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-09-01'),
+            endDate: new Date('2026-09-07'),
+            currencyName: 'StreetCoin'
+        });
+        const otherAdhesion = await StandAdhesionModel.create({
+            eventId: otherEvent._id,
+            standName: 'Stand Altro Evento',
+            status: 'submitted',
+            submittedAt: new Date()
+        });
+        const base = `/api/events/${event._id}/adhesions/${otherAdhesion._id}`;
+
+        const getRes = await request(app).get(base).set('Cookie', [`sid=${adminToken}`]);
+        expect(getRes.status).toBe(404);
+
+        const patchRes = await request(app)
+            .patch(base)
+            .set('Cookie', [`sid=${adminToken}`])
+            .send({ standName: 'Manipolato' });
+        expect(patchRes.status).toBe(404);
+
+        const integrationRes = await request(app)
+            .post(`${base}/integration`)
+            .set('Cookie', [`sid=${adminToken}`])
+            .send({ reviewNote: 'Integrazioni' });
+        expect(integrationRes.status).toBe(404);
+
+        const rejectRes = await request(app)
+            .post(`${base}/reject`)
+            .set('Cookie', [`sid=${adminToken}`]);
+        expect(rejectRes.status).toBe(404);
+
+        const approveRes = await request(app)
+            .post(`${base}/approve`)
+            .set('Cookie', [`sid=${adminToken}`]);
+        expect(approveRes.status).toBe(404);
+
+        const unchanged = await StandAdhesionModel.findById(otherAdhesion._id);
+        expect(unchanged?.status).toBe('submitted');
+        expect(unchanged?.standName).toBe('Stand Altro Evento');
+    });
+
     it('events: adhesionDeadline round-trips through create and read', async () => {
         app = createTestApp();
-        const { adminToken } = await setupEnvironment();
+        await setupEnvironment();
+        const adminToken = await createPlatformAdminSession();
 
         const createRes = await request(app)
             .post('/api/events')

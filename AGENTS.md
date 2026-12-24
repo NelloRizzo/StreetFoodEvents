@@ -160,8 +160,10 @@ Login: nessun oracolo di enumerazione (SEC-12/13) — email sconosciuta, passwor
 | Method | Route | Auth | Description |
 |---|---|---|---|
 | GET | `/api/events/:eventId/frames` | no | Lista cornici evento |
-| POST | `/api/events/:eventId/frames` | photo-admin | Carica cornice (multipart image + name) |
-| DELETE | `/api/events/:eventId/frames/:frameId` | photo-admin | Elimina cornice |
+| POST | `/api/events/:eventId/frames` | photo-admin / platform-admin (scope evento) | Carica cornice (multipart image + name) |
+| DELETE | `/api/events/:eventId/frames/:frameId` | photo-admin / platform-admin (scope evento) | Elimina cornice |
+
+Le **cornici globali** (`/api/frames`: GET pubblico, GET `/:frameId/image`, POST e DELETE) sono risorsa cross-evento: scrittura solo `platform-admin` (SEC-23, sidebar «Cornici» nascosta agli altri ruoli).
 
 ### API routes — Pubblicazione social
 | Method | Route | Auth | Description |
@@ -396,12 +398,12 @@ l** L.control.layers in basso a sinistra per scegliere Satellite/Mappa, e nel ti
 | Method | Route | Auth | Description |
 |---|---|---|---|
 | GET | `/api/advertisements` | no | Lista advertisement ABILITATI (per lo slideshow); trasversali, non legati a un evento |
-| GET | `/api/advertisements/manage` | platform-admin / photo-admin | Lista completa (abilitati e disabilitati) |
-| POST | `/api/advertisements` | platform-admin / photo-admin | Crea advertisement (multipart `image` + `name` opzionale + `weight` default 1) |
-| POST | `/api/advertisements/reset-appearances` | platform-admin / photo-admin | Azzera i contatori `appearances` di tutti gli advertisement |
+| GET | `/api/advertisements/manage` | platform-admin | Lista completa (abilitati e disabilitati) — risorsa globale, SEC-23 |
+| POST | `/api/advertisements` | platform-admin | Crea advertisement (multipart `image` + `name` opzionale + `weight` default 1) |
+| POST | `/api/advertisements/reset-appearances` | platform-admin | Azzera i contatori `appearances` di tutti gli advertisement |
 | POST | `/api/advertisements/:advertisementId/appearance` | no | Incrementa `appearances` ($inc) — chiamato dalla slideshow ogni volta che mostra l'advertisement |
-| PATCH | `/api/advertisements/:advertisementId` | platform-admin / photo-admin | Attiva/disattiva (`enabled`), aggiorna `name` o `weight` |
-| DELETE | `/api/advertisements/:advertisementId` | platform-admin / photo-admin | Elimina (rimuove asset da Cloudinary) |
+| PATCH | `/api/advertisements/:advertisementId` | platform-admin | Attiva/disattiva (`enabled`), aggiorna `name` o `weight` |
+| DELETE | `/api/advertisements/:advertisementId` | platform-admin | Elimina (rimuove asset da Cloudinary) |
 
 Nota: `weight` (min 1) guida la **selezione casuale ponderata** nel pannello slideshow — piú alto = piú spesso mostrato. Il campo `appearances` (default 0) è il totale persistito di apparizioni, incrementato lato server a ogni display; il totale è mostrato in admin accanto alla thumbnail e azzerabile dal pulsante "Azzera contatori apparizioni". La schermata slideshow ha in testata titolo editabile + sottotitolo (nome evento) + aggiorna + velocità; il pannello Advertisement aperto NON ha titolo né contatore (solo × per chiudere). `useKeepAlive` (ping anti-idle ogni 9 min) è montato SOLO su `SlideshowPage` (era sulle pagine cassa, tolto da lì a Set 2026).
 

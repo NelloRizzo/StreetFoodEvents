@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { Types } from 'mongoose';
+import { Types, type HydratedDocument } from 'mongoose';
 
 import { env } from '../config/env';
 import { EventModel } from '../models/event.model';
@@ -13,6 +13,24 @@ import { generateActivationToken } from '../utils/activation-token';
 import { sanitizeHtmlContent } from '../utils/html-sanitizer';
 import { sendActivationEmail } from '../services/email.service';
 import { nextStandNumber } from '../utils/stand-number';
+import { getScopeAssignments, hasEventAssignment, hasStandAssignment } from '../services/authorization-scope.service';
+
+type AdhesionDoc = HydratedDocument<StandAdhesion>;
+
+/** SEC-23: ogni operazione su `:adhesionId` è vincolata all'evento del path. */
+async function loadAdhesionFromParams(req: Request, res: Response): Promise<AdhesionDoc | null> {
+    const { eventId, adhesionId } = req.params;
+    if (!isValidObjectId(eventId) || !isValidObjectId(adhesionId)) {
+        res.status(400).json({ message: 'Invalid id' });
+        return null;
+    }
+    const adhesion = (await StandAdhesionModel.findOne({ _id: adhesionId, eventId })) as AdhesionDoc | null;
+    if (!adhesion) {
+        res.status(404).json({ message: 'Adhesion not found' });
+        return null;
+    }
+    return adhesion;
+}
 
 const EDITABLE_FIELDS = [
     'standId',
@@ -104,46 +122,26 @@ function sanitizeAdhesionText(data: Record<string, unknown>): Record<string, unk
 }
 
 async function isAdminForEvent(userId: string, eventId: string) {
-    const platformRoleIds = await RoleModel.find({ scope: 'platform' }).distinct('_id');
-    if (platformRoleIds.length) {
-        const found = await UserRoleModel.findOne({ userId, roleId: { $in: platformRoleIds }, isActive: true });
-        if (found) return true;
-    }
-
-    const eventRoleIds = await RoleModel.find({ scope: 'event' }).distinct('_id');
-    if (!eventRoleIds.length) return false;
-    const found = await UserRoleModel.findOne({
-        userId,
-        roleId: { $in: eventRoleIds },
-        isActive: true,
-        $or: [{ eventId: new Types.ObjectId(eventId) }, { eventId: { $exists: false } }, { eventId: null }]
-    });
-    return Boolean(found);
+    // SEC-23: allineato a SEC-22 (assegnazioni correnti, no wildcard null, no ruoli disattivati).
+    // Scelta prodotto/matrice: adesioni gestite da event-admin dell'evento; platform-admin
+    // escluso (coerente con le route di approvazione e con il vecchio comportamento inteso).
+    const assignments = await getScopeAssignments(userId);
+    return hasEventAssignment(assignments, eventId, ['event-admin']);
 }
 
 async function isStandMember(userId: string, standId: string | null) {
-    if (!standId || !Types.ObjectId.isValid(standId)) return false;
-    const standRoleIds = await RoleModel.find({ scope: 'stand' }).distinct('_id');
-    if (!standRoleIds.length) return false;
-    const found = await UserRoleModel.findOne({
-        userId,
-        roleId: { $in: standRoleIds },
-        standId: new Types.ObjectId(standId),
-        isActive: true
-    });
-    return Boolean(found);
+    if (!userId || !Types.ObjectId.isValid(userId) || !standId || !Types.ObjectId.isValid(standId)) return false;
+    // SEC-23: same fonte unica di SEC-22 (assegnazioni correnti, scope stand stretto).
+    const assignments = await getScopeAssignments(userId);
+    return hasStandAssignment(assignments, standId, ['stand-admin']);
 }
 
 async function myStandIds(userId: string): Promise<string[]> {
-    const standRoleIds = await RoleModel.find({ scope: 'stand' }).distinct('_id');
-    if (!standRoleIds.length) return [];
-    const rows = await UserRoleModel.find({
-        userId,
-        roleId: { $in: standRoleIds },
-        standId: { $ne: null },
-        isActive: true
-    }).lean();
-    return rows.map((r) => r.standId!.toString());
+    if (!userId || !Types.ObjectId.isValid(userId)) return [];
+    const assignments = await getScopeAssignments(userId);
+    return assignments
+        .filter((a) => a.slug === 'stand-admin' && a.scope === 'stand' && a.standId)
+        .map((a) => a.standId!);
 }
 
 function accessTokenFromRequest(req: Request): string | null {
@@ -461,15 +459,8 @@ export async function getMyAdhesion(req: Request, res: Response) {
 }
 
 export async function getAdhesion(req: Request, res: Response) {
-    const { eventId, adhesionId } = req.params;
-    if (!isValidObjectId(eventId) || !isValidObjectId(adhesionId)) {
-        return res.status(400).json({ message: 'Invalid id' });
-    }
-
-    const adhesion = await StandAdhesionModel.findOne({ _id: adhesionId, eventId });
-    if (!adhesion) {
-        return res.status(404).json({ message: 'Adhesion not found' });
-    }
+    const adhesion = await loadAdhesionFromParams(req, res);
+    if (!adhesion) return;
 
     if (!(await canManageAdhesion(req, adhesion))) {
         return res.status(404).json({ message: 'Adhesion not found' });
@@ -479,15 +470,8 @@ export async function getAdhesion(req: Request, res: Response) {
 }
 
 export async function updateAdhesion(req: Request, res: Response) {
-    const { adhesionId } = req.params;
-    if (!isValidObjectId(adhesionId)) {
-        return res.status(400).json({ message: 'Invalid adhesion id' });
-    }
-
-    const adhesion = await StandAdhesionModel.findById(adhesionId);
-    if (!adhesion) {
-        return res.status(404).json({ message: 'Adhesion not found' });
-    }
+    const adhesion = await loadAdhesionFromParams(req, res);
+    if (!adhesion) return;
 
     if (!(await canManageAdhesion(req, adhesion))) {
         return res.status(404).json({ message: 'Adhesion not found' });
@@ -539,15 +523,8 @@ export async function updateAdhesion(req: Request, res: Response) {
 }
 
 export async function submitAdhesion(req: Request, res: Response) {
-    const { adhesionId } = req.params;
-    if (!isValidObjectId(adhesionId)) {
-        return res.status(400).json({ message: 'Invalid adhesion id' });
-    }
-
-    const adhesion = await StandAdhesionModel.findById(adhesionId);
-    if (!adhesion) {
-        return res.status(404).json({ message: 'Adhesion not found' });
-    }
+    const adhesion = await loadAdhesionFromParams(req, res);
+    if (!adhesion) return;
 
     if (!(await canManageAdhesion(req, adhesion))) {
         return res.status(404).json({ message: 'Adhesion not found' });
@@ -591,15 +568,8 @@ export async function submitAdhesion(req: Request, res: Response) {
 }
 
 export async function withdrawAdhesion(req: Request, res: Response) {
-    const { adhesionId } = req.params;
-    if (!isValidObjectId(adhesionId)) {
-        return res.status(400).json({ message: 'Invalid adhesion id' });
-    }
-
-    const adhesion = await StandAdhesionModel.findById(adhesionId);
-    if (!adhesion) {
-        return res.status(404).json({ message: 'Adhesion not found' });
-    }
+    const adhesion = await loadAdhesionFromParams(req, res);
+    if (!adhesion) return;
 
     if (!(await canManageAdhesion(req, adhesion))) {
         return res.status(404).json({ message: 'Adhesion not found' });
@@ -619,15 +589,8 @@ export async function withdrawAdhesion(req: Request, res: Response) {
 }
 
 export async function approveAdhesion(req: Request, res: Response) {
-    const { adhesionId } = req.params;
-    if (!isValidObjectId(adhesionId)) {
-        return res.status(400).json({ message: 'Invalid adhesion id' });
-    }
-
-    const adhesion = await StandAdhesionModel.findById(adhesionId);
-    if (!adhesion) {
-        return res.status(404).json({ message: 'Adhesion not found' });
-    }
+    const adhesion = await loadAdhesionFromParams(req, res);
+    if (!adhesion) return;
 
     if (adhesion.status === 'approved') {
         return res.status(409).json({ message: 'Adesione già approvata.' });
@@ -677,15 +640,8 @@ export async function approveAdhesion(req: Request, res: Response) {
 }
 
 export async function rejectAdhesion(req: Request, res: Response) {
-    const { adhesionId } = req.params;
-    if (!isValidObjectId(adhesionId)) {
-        return res.status(400).json({ message: 'Invalid adhesion id' });
-    }
-
-    const adhesion = await StandAdhesionModel.findById(adhesionId);
-    if (!adhesion) {
-        return res.status(404).json({ message: 'Adhesion not found' });
-    }
+    const adhesion = await loadAdhesionFromParams(req, res);
+    if (!adhesion) return;
 
     if (adhesion.status === 'approved') {
         return res.status(409).json({ message: 'Adesione già approvata.' });
@@ -701,15 +657,8 @@ export async function rejectAdhesion(req: Request, res: Response) {
 }
 
 export async function requestIntegrationAdhesion(req: Request, res: Response) {
-    const { adhesionId } = req.params;
-    if (!isValidObjectId(adhesionId)) {
-        return res.status(400).json({ message: 'Invalid adhesion id' });
-    }
-
-    const adhesion = await StandAdhesionModel.findById(adhesionId);
-    if (!adhesion) {
-        return res.status(404).json({ message: 'Adhesion not found' });
-    }
+    const adhesion = await loadAdhesionFromParams(req, res);
+    if (!adhesion) return;
 
     if (adhesion.status === 'approved') {
         return res.status(409).json({ message: 'Adesione già approvata.' });

@@ -138,6 +138,45 @@ async function setupPromotionEnvironment() {
 }
 
 describe('Integration — Promotions', () => {
+    it('SEC-23: binds promotion management to the event in path (cross-event id → 404)', async () => {
+        const { sessionToken, event } = await setupPromotionEnvironment();
+        const otherEvent = await EventModel.create({
+            name: 'Other Event 2',
+            location: { label: 'Loc', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-06-01'),
+            endDate: new Date('2026-06-07'),
+            currencyName: 'TC',
+            exchangeRate: 1
+        });
+        const promo = await PromotionModel.create({
+            eventId: otherEvent._id,
+            code: 'CROSSEV1',
+            type: 'discount',
+            discountType: 'fixed',
+            discountValue: 1,
+            isActive: true,
+            usedCount: 0
+        });
+        const base = `/api/events/${event._id}/promotions/${promo._id}`;
+
+        const getRes = await request(app).get(base).set('Cookie', [`sid=${sessionToken}`]);
+        expect(getRes.status).toBe(404);
+        const qrRes = await request(app).get(`${base}/qrcode`).set('Cookie', [`sid=${sessionToken}`]);
+        expect(qrRes.status).toBe(404);
+        const usageRes = await request(app).get(`${base}/usage`).set('Cookie', [`sid=${sessionToken}`]);
+        expect(usageRes.status).toBe(404);
+        const patchRes = await request(app)
+            .patch(base)
+            .set('Cookie', [`sid=${sessionToken}`])
+            .send({ title: 'Manipolato' });
+        expect(patchRes.status).toBe(404);
+        const deleteRes = await request(app).delete(base).set('Cookie', [`sid=${sessionToken}`]);
+        expect(deleteRes.status).toBe(404);
+
+        const unchanged = await PromotionModel.findById(promo._id);
+        expect(unchanged?.title ?? null).toBeNull();
+    });
+
     it('rejects unauthenticated access', async () => {
         const env = await setupPromotionEnvironment();
 

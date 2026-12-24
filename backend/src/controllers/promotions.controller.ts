@@ -131,17 +131,19 @@ async function getEventFromParam(req: Request, res: Response) {
 }
 
 async function getPromotionFromParam(req: Request, res: Response) {
+    const eventCtx = await getEventFromParam(req, res);
+    if (!eventCtx) return null;
     const promotionId = req.params.promotionId;
     if (!isValidObjectId(promotionId)) {
         res.status(400).json({ message: 'Invalid promotionId' });
         return null;
     }
-    const promotion = await PromotionModel.findById(promotionId);
+    const promotion = await PromotionModel.findOne({ _id: promotionId, eventId: eventCtx.eventId });
     if (!promotion) {
         res.status(404).json({ message: 'Promotion not found' });
         return null;
     }
-    return promotion;
+    return { promotion, eventCtx };
 }
 
 export async function listPromotions(req: Request, res: Response) {
@@ -170,8 +172,9 @@ export async function listPromotions(req: Request, res: Response) {
 }
 
 export async function getPromotion(req: Request, res: Response) {
-    const promotion = await getPromotionFromParam(req, res);
-    if (!promotion) return;
+    const ctx = await getPromotionFromParam(req, res);
+    if (!ctx) return;
+    const { promotion } = ctx;
 
     const qrCode = await qrcode.toDataURL(promotion.code, {
         width: 400,
@@ -380,14 +383,9 @@ export async function createPromotion(req: Request, res: Response) {
 }
 
 export async function updatePromotion(req: Request, res: Response) {
-    const eventCtx = await getEventFromParam(req, res);
-    if (!eventCtx) return;
-    const promotion = await getPromotionFromParam(req, res);
-    if (!promotion) return;
-
-    if (promotion.eventId.toString() !== eventCtx.eventId) {
-        return res.status(404).json({ message: 'Promotion not found' });
-    }
+    const ctx = await getPromotionFromParam(req, res);
+    if (!ctx) return;
+    const { promotion } = ctx;
 
     try {
         const data = await buildPromotionData(req, promotion.eventId);
@@ -413,14 +411,9 @@ export async function updatePromotion(req: Request, res: Response) {
 }
 
 export async function deletePromotion(req: Request, res: Response) {
-    const eventCtx = await getEventFromParam(req, res);
-    if (!eventCtx) return;
-    const promotion = await getPromotionFromParam(req, res);
-    if (!promotion) return;
-
-    if (promotion.eventId.toString() !== eventCtx.eventId) {
-        return res.status(404).json({ message: 'Promotion not found' });
-    }
+    const ctx = await getPromotionFromParam(req, res);
+    if (!ctx) return;
+    const { promotion } = ctx;
 
     if (promotion.usedCount > 0) {
         return res.status(400).json({
@@ -434,8 +427,9 @@ export async function deletePromotion(req: Request, res: Response) {
 }
 
 export async function getPromotionQrCode(req: Request, res: Response) {
-    const promotion = await getPromotionFromParam(req, res);
-    if (!promotion) return;
+    const ctx = await getPromotionFromParam(req, res);
+    if (!ctx) return;
+    const { promotion } = ctx;
 
     const qrCode = await qrcode.toDataURL(promotion.code, {
         width: 400,
@@ -453,8 +447,9 @@ export async function getPromotionQrCode(req: Request, res: Response) {
 }
 
 export async function getPromotionUsage(req: Request, res: Response) {
-    const promotion = await getPromotionFromParam(req, res);
-    if (!promotion) return;
+    const ctx = await getPromotionFromParam(req, res);
+    if (!ctx) return;
+    const { promotion } = ctx;
 
     const usages = await PromotionUsageModel.find({ promotionId: promotion._id })
         .sort({ createdAt: -1 })
