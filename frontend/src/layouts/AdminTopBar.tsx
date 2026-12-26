@@ -50,6 +50,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   galleria: 'Galleria',
   slideshow: 'Slideshow',
   'contest-manage': 'Gestione contest',
+  pois: 'Punti di interesse',
 }
 
 const OID_FALLBACK_LABELS: Record<string, string> = {

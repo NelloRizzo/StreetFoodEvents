@@ -358,6 +358,17 @@ l** L.control.layers in basso a sinistra per scegliere Satellite/Mappa, e nel ti
 | POST | `/api/exchange/:eventId/cash-registers/reset-all` | exchange-admin / platform-admin | **Azzera TUTTO** il banco cambio dell'evento: **cancella tutte le casse** (aperte e chiuse, con fondi e storico), cancella transazioni/movimenti/richieste/PromotionUsage e porta a 0 tutti i portafogli utente. Risposta `deletedRegisters`. Ordini e liquidazioni stand NON toccati |
 | GET | `/api/exchange/:eventId/cash-register-reset` | exchange-admin / platform-admin | Data ultimo azzeramento |
 
+### API routes — POI evento
+| Method | Route | Auth | Description |
+|---|---|---|---|
+| GET | `/api/pois?eventId=` | no | Lista POI (`?eventId=` opzionale, 400 se malformato). Usata da mappa e dettaglio pubblico |
+| GET | `/api/pois/:poiId` | no | Dettaglio POI |
+| POST | `/api/pois` | contest-admin / event-admin / platform-admin | Crea POI dell'evento (`eventId`, `name`, `location { type:'Point', coordinates:[lng,lat] }`, `description`, `iconType`, `iconImage`, `coverImage`, `gallery`). **Scope verificato nel controller** via `getScopeAssignments` (platform-admin o ruolo evento sull'`eventId` del body): 403 cross-evento, 404 evento inesistente |
+| PATCH | `/api/pois/:poiId` | contest-admin / event-admin / platform-admin | Modifica POI; scope verificato sull'`eventId` del documento, validazione `name`/`location` |
+| DELETE | `/api/pois/:poiId` | contest-admin / event-admin / platform-admin | Elimina POI; scope verificato sull'`eventId` del documento |
+
+Gestione UI: `/admin/events/:eventId/pois` (`EventPoisManagePage`, voce «Punti di interesse» nella sidebar «Gestione»), usa `useAdminEvent().selectedEventId` e `MapPicker` centrato sulle coordinate dell'evento. I POI creati confluiscono anche nel pool dei ContestPOI (`syncContestPoisForEvent`).
+
 ### API routes — Contest POI
 | Method | Route | Auth | Description |
 |---|---|---|---|

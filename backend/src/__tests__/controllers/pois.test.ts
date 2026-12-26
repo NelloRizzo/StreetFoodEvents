@@ -1,5 +1,6 @@
 import * as argon2 from 'argon2';
 import type { Express } from 'express';
+import { Types } from 'mongoose';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -25,22 +26,22 @@ import {
     getSessionExpiryDate,
     hashSessionToken
 } from '../../utils/session';
-import { assignPlatformAdmin } from '../helpers/factory';
+import { assignPlatformAdmin, assignRole } from '../helpers/factory';
 import { createTestApp } from '../helpers/test-app';
 
 let app: Express;
 
-async function createAuthSession() {
+async function createAuthSession(assign: (userId: Types.ObjectId) => Promise<unknown> = assignPlatformAdmin) {
     const user = await UserModel.create({
         firstName: 'Poi',
         lastName: 'Tester',
-        email: `poi-${Date.now()}@test.com`,
+        email: `poi-${Date.now()}-${Math.random()}@test.com`,
         passwordHash: await argon2.hash('Password123!'),
         isActive: true
     });
 
     // SEC-21: i test happy-path operano come platform-admin.
-    await assignPlatformAdmin(user._id);
+    await assign(user._id);
     const sessionToken = generateSessionToken();
     await SessionModel.create({
         userId: user._id,
@@ -202,5 +203,110 @@ describe('POIs API', () => {
         const fakeId = '000000000000000000000001';
         const res = await request(app).get(`/api/pois/${fakeId}`);
         expect(res.status).toBe(404);
+    });
+
+    it('returns 400 for malformed eventId filter', async () => {
+        app = createTestApp();
+        const res = await request(app).get('/api/pois?eventId=not-an-id');
+        expect(res.status).toBe(400);
+    });
+});
+
+describe('POIs API — scope evento (SEC-23)', () => {
+    async function createEvents() {
+        const eventA = await EventModel.create({
+            name: 'Event A',
+            location: { label: 'Loc', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-06-01'),
+            endDate: new Date('2026-06-07'),
+            currencyName: 'TC'
+        });
+        const eventB = await EventModel.create({
+            name: 'Event B',
+            location: { label: 'Loc', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-06-01'),
+            endDate: new Date('2026-06-07'),
+            currencyName: 'TC'
+        });
+        return { eventA, eventB };
+    }
+
+    it('contest-admin di un evento crea POI solo sul proprio evento', async () => {
+        app = createTestApp();
+        const { eventA, eventB } = await createEvents();
+        const { sessionToken } = await createAuthSession((userId) =>
+            assignRole(userId, 'contest-admin', 'event', { eventId: eventA._id })
+        );
+
+        const ok = await request(app)
+            .post('/api/pois')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ eventId: eventA._id.toString(), name: 'POI A', location: { type: 'Point', coordinates: [12.5, 41.9] } });
+        expect(ok.status).toBe(201);
+
+        const forbidden = await request(app)
+            .post('/api/pois')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ eventId: eventB._id.toString(), name: 'POI B', location: { type: 'Point', coordinates: [12.5, 41.9] } });
+        expect(forbidden.status).toBe(403);
+    });
+
+    it('contest-admin di un evento non modifica né elimina POI di altro evento', async () => {
+        app = createTestApp();
+        const { eventA, eventB } = await createEvents();
+        const poiB = await POIModel.create({
+            eventId: eventB._id,
+            name: 'POI B',
+            location: { type: 'Point', coordinates: [12.5, 41.9] }
+        });
+        const { sessionToken } = await createAuthSession((userId) =>
+            assignRole(userId, 'contest-admin', 'event', { eventId: eventA._id })
+        );
+
+        const patch = await request(app)
+            .patch(`/api/pois/${poiB._id}`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ name: 'Hacked' });
+        expect(patch.status).toBe(403);
+
+        const del = await request(app)
+            .delete(`/api/pois/${poiB._id}`)
+            .set('Cookie', `sid=${sessionToken}`);
+        expect(del.status).toBe(403);
+
+        const stillThere = await POIModel.findById(poiB._id);
+        expect(stillThere?.name).toBe('POI B');
+    });
+
+    it('event-admin può gestire i POI del proprio evento ma non quelli di altri', async () => {
+        app = createTestApp();
+        const { eventA, eventB } = await createEvents();
+        const { sessionToken } = await createAuthSession((userId) =>
+            assignRole(userId, 'event-admin', 'event', { eventId: eventA._id })
+        );
+
+        const ok = await request(app)
+            .post('/api/pois')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ eventId: eventA._id.toString(), name: 'POI A', location: { type: 'Point', coordinates: [12.5, 41.9] } });
+        expect(ok.status).toBe(201);
+
+        const forbidden = await request(app)
+            .post('/api/pois')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ eventId: eventB._id.toString(), name: 'POI B', location: { type: 'Point', coordinates: [12.5, 41.9] } });
+        expect(forbidden.status).toBe(403);
+    });
+
+    it('utente senza ruolo non crea POI', async () => {
+        app = createTestApp();
+        const { eventA } = await createEvents();
+        const { sessionToken } = await createAuthSession(async () => undefined);
+
+        const res = await request(app)
+            .post('/api/pois')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ eventId: eventA._id.toString(), name: 'POI', location: { type: 'Point', coordinates: [12.5, 41.9] } });
+        expect(res.status).toBe(403);
     });
 });

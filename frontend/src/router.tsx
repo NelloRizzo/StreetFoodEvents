@@ -65,6 +65,7 @@ import { ContestVerifyPage } from './pages/ContestVerifyPage'
 import { CashRegistersPage } from './pages/CashRegistersPage'
 import { EventExchangePage } from './pages/EventExchangePage'
 import { EventContestManagePage } from './pages/EventContestManagePage'
+import { EventPoisManagePage } from './pages/EventPoisManagePage'
 import { StandNumberingPage } from './pages/StandNumberingPage'
 import { EventFramesPage } from './pages/EventFramesPage'
 import { EventPromotionsPage } from './pages/EventPromotionsPage'
@@ -174,6 +175,7 @@ export const router = createBrowserRouter([
       { path: 'events/:eventId/gallery', element: <EventGalleryPage /> },
       { path: 'events/:eventId/galleria', element: <Navigate to="gallery" replace /> },
       { path: 'events/:eventId/contest-manage', element: <EventContestManagePage /> },
+      { path: 'events/:eventId/pois', element: <EventPoisManagePage /> },
       { path: 'events/:eventId/stands-manage', element: <StandNumberingPage /> },
       { path: 'events/:eventId/frames', element: <EventFramesPage /> },
       { path: 'events/:eventId/promotions', element: <EventPromotionsPage /> },

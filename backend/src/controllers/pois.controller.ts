@@ -1,10 +1,35 @@
 import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
 
+import { EventModel } from '../models/event.model';
 import { POIModel } from '../models/poi.model';
+import { getScopeAssignments } from '../services/authorization-scope.service';
 
 function isValidObjectId(value: string | undefined): value is string {
     return value !== undefined && Types.ObjectId.isValid(value);
+}
+
+/**
+ * SEC-21/SEC-23: le scritture sui POI ricevono l'eventId dal body (create)
+ * o dal documento (patch/delete), quindi `hasRole` senza eventParam non puo'
+ * verificarne lo scope. Si applica lo stesso criterio dei contest:
+ * platform-admin oppure un ruolo `scope: 'event'` assegnato a QUESTO evento.
+ */
+async function canManagePoiEvent(userId: string, eventId: string): Promise<boolean> {
+    const assignments = await getScopeAssignments(userId);
+    return assignments.some((a) => a.slug === 'platform-admin' || (a.scope === 'event' && a.eventId === eventId));
+}
+
+async function assertPoiEventScope(req: Request, eventId: string, res: Response): Promise<boolean> {
+    if (!req.user) {
+        res.status(401).json({ message: 'Authentication required' });
+        return false;
+    }
+    if (!await canManagePoiEvent(req.user.id, eventId)) {
+        res.status(403).json({ message: 'Insufficient role for event scope' });
+        return false;
+    }
+    return true;
 }
 
 function toPoiResponse(poi: {
@@ -39,7 +64,11 @@ export async function listPois(req: Request, res: Response) {
     const filter: Record<string, unknown> = {};
 
     if (req.query.eventId) {
-        filter.eventId = req.query.eventId;
+        const eventId = String(req.query.eventId);
+        if (!isValidObjectId(eventId)) {
+            return res.status(400).json({ message: 'Invalid eventId' });
+        }
+        filter.eventId = eventId;
     }
 
     const items = await POIModel.find(filter).sort({ name: 1, createdAt: -1 });
@@ -87,11 +116,18 @@ export async function createPoi(req: Request, res: Response) {
         return res.status(400).json({ message: 'Valid eventId is required' });
     }
 
+    if (!await assertPoiEventScope(req, eventId, res)) return;
+
+    const eventExists = await EventModel.exists({ _id: new Types.ObjectId(eventId) });
+    if (!eventExists) {
+        return res.status(404).json({ message: 'Event not found' });
+    }
+
     if (!name || typeof name !== 'string' || !name.trim()) {
         return res.status(400).json({ message: 'Name is required' });
     }
 
-    if (!location || !location.coordinates || !Array.isArray(location.coordinates)) {
+    if (!location || !Array.isArray(location.coordinates) || location.coordinates.length < 2) {
         return res.status(400).json({ message: 'Valid location with coordinates is required' });
     }
 
@@ -128,6 +164,8 @@ export async function updatePoi(req: Request, res: Response) {
         });
     }
 
+    if (!await assertPoiEventScope(req, poi.eventId.toString(), res)) return;
+
     const {
         name,
         description,
@@ -139,6 +177,9 @@ export async function updatePoi(req: Request, res: Response) {
     } = req.body;
 
     if (name !== undefined) {
+        if (typeof name !== 'string' || !name.trim()) {
+            return res.status(400).json({ message: 'Name is required' });
+        }
         poi.name = name.trim();
     }
 
@@ -147,6 +188,9 @@ export async function updatePoi(req: Request, res: Response) {
     }
 
     if (location !== undefined) {
+        if (!location || !Array.isArray(location.coordinates) || location.coordinates.length < 2) {
+            return res.status(400).json({ message: 'Valid location with coordinates is required' });
+        }
         poi.location = location;
     }
 
@@ -182,13 +226,17 @@ export async function deletePoi(req: Request, res: Response) {
         });
     }
 
-    const poi = await POIModel.findByIdAndDelete(poiId);
+    const poi = await POIModel.findById(poiId);
 
     if (!poi) {
         return res.status(404).json({
             message: 'POI not found'
         });
     }
+
+    if (!await assertPoiEventScope(req, poi.eventId.toString(), res)) return;
+
+    await poi.deleteOne();
 
     return res.status(204).send();
 }
