@@ -312,7 +312,7 @@ l** L.control.layers in basso a sinistra per scegliere Satellite/Mappa, e nel ti
 ### API routes — Reports
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| GET | `/orders/report/stand/:standId` | auth | Report per singolo stand (stand owner) |
+| GET | `/orders/report/stand/:standId` | auth | Report per singolo stand: solo `stand-admin`/`cashier` assegnati a **quello** stand o `platform-admin` (`event-admin`/`event-cashier` → 403, salvo assegnazione `stand-admin` esplicita sullo stand; i fatturati per stand sono nel report aggregato evento) |
 | GET | `/orders/report/event/:eventId` | auth | Report evento aggregato per-stand (event-admin/event-cashier) |
 
 ### API routes — Stima visitatori

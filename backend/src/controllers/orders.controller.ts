@@ -46,10 +46,15 @@ const hasPlatform = hasPlatformAssignment;
 const hasEventRole = hasEventAssignment;
 const hasStandRole = hasStandAssignment;
 const standEventIds = getStandEventIds;
-async function canAccessStand(assignments: ScopeAssignment[], standId: string, staffSlugs: string[]): Promise<boolean> {
+async function canAccessStand(
+    assignments: ScopeAssignment[],
+    standId: string,
+    staffSlugs: string[],
+    options: { includeEventRoles?: boolean } = {}
+): Promise<boolean> {
     return canAccessStandScope(assignments, standId, {
         standSlugs: staffSlugs.filter((slug) => slug === 'stand-admin' || slug === 'cashier'),
-        eventSlugs: ['event-admin', 'event-cashier']
+        eventSlugs: options.includeEventRoles === false ? [] : ['event-admin', 'event-cashier']
     });
 }
 
@@ -323,6 +328,7 @@ export async function getGiftStats(req: Request, res: Response) {
 
     if (req.query.standId && isValidObjectId(req.query.standId as string)) {
         const standId = req.query.standId as string;
+        // Invariato per conferma prodotto: l'event-cashier puo' usare gift-stats in cassa evento.
         if (!await canAccessStand(assignments, standId, ['stand-admin', 'cashier'])) {
             return res.status(403).json({ message: 'Insufficient role' });
         }
@@ -697,6 +703,9 @@ export async function createOrder(req: Request, res: Response) {    if (!req.use
     }
 
     const assignments = await getUserAssignments(req.user.id);
+    // Il dettaglio di un ordine specifico resta accessibile allo staff dello stand e, per necessità operativa,
+    // allo staff evento (event-admin/event-cashier) dell'evento. I dati aggregati/report di stand sono invece
+    // riservati allo stand-admin/cashier.
     const isStaff = await canAccessStand(assignments, standId, ['stand-admin', 'cashier'])
         || hasEventRole(assignments, eventId, ['event-admin', 'event-cashier']);
     if (!isStaff && customerId && customerId.toString() !== req.user.id) {
@@ -1662,11 +1671,9 @@ export async function deleteStandOrders(req: Request, res: Response) {
     }
 
     const assignments = await getUserAssignments(req.user.id);
-    const isEventAdmin = (stand.eventIds ?? []).some((eventId) =>
-        hasEventRole(assignments, eventId.toString(), ['event-admin'])
-    );
+    // Nota: mantenuto scope evento per coerenza con le operazioni ordini (decisione confermata: invariato).
     const canManageStand = hasStandRole(assignments, standId, ['stand-admin', 'cashier'])
-        || isEventAdmin
+        || (stand.eventIds ?? []).some((eventId) => hasEventRole(assignments, eventId.toString(), ['event-admin']))
         || hasPlatform(assignments);
     if (!canManageStand) {
         return res.status(403).json({ message: 'You do not have permission to delete orders for this stand' });
@@ -1696,6 +1703,7 @@ export async function resetOrderCounter(req: Request, res: Response) {
     }
 
     const assignments = await getUserAssignments(req.user.id);
+    // Invariato per conferma prodotto (operazione operativa, scope come prima).
     if (!await canAccessStand(assignments, standId, ['stand-admin', 'cashier'])) {
         return res.status(403).json({ message: 'Insufficient role' });
     }
@@ -2041,7 +2049,10 @@ export async function getStandReport(req: Request, res: Response) {
     }
 
     const assignments = await getUserAssignments(req.user.id);
-    if (!await canAccessStand(assignments, standId, ['stand-admin', 'cashier'])) {
+    // Report stand-specifico: solo stand-admin/cashier assegnati a QUESTO stand (o platform-admin).
+    // L'event-admin vede i fatturati dei vari stand nel report AGGREGATO dell'evento, non il dettaglio
+    // per stand; per accedervi deve ricevere esplicitamente il ruolo stand-admin sullo stand.
+    if (!await canAccessStand(assignments, standId, ['stand-admin', 'cashier'], { includeEventRoles: false })) {
         return res.status(403).json({ message: 'Insufficient role' });
     }
 

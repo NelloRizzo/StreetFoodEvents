@@ -976,9 +976,20 @@ describe('Integration — Promotions', () => {
         expect(standAlpha.discountAmount).toBe(12);
         expect(eventReport.body.totals.discountAmount).toBe(12);
 
+        // Il report stand-specifico richiede uno scope stand esplicito: l'event-admin
+        // vede i coupon solo nel report aggregato dell'evento, non in quello dello stand.
+        const { user: standAdmin, sessionToken: standAdminToken } = await createAuthSession('promo-stand');
+        const standAdminRole = await getRole('stand-admin', 'stand');
+        await UserRoleModel.create({
+            userId: standAdmin._id,
+            roleId: standAdminRole._id,
+            standId: env.stand1._id,
+            isActive: true
+        });
+
         const standReport = await request(app)
             .get(`/api/orders/report/stand/${env.stand1._id}?eventId=${env.event._id}`)
-            .set('Cookie', `sid=${env.sessionToken}`);
+            .set('Cookie', `sid=${standAdminToken}`);
         expect(standReport.status).toBe(200);
         expect(standReport.body.summary.discountAmount).toBe(12);
         expect(standReport.body.coupons.byPromotion).toHaveLength(2);

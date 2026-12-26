@@ -506,3 +506,121 @@ describe('Integration — Order Reports', () => {
         expect(burger.revenue).toBe(10);
     });
 });
+
+describe('Integration — Visibilità report per stand', () => {
+    async function createScopedSession(
+        assignments: Array<{ slug: string; scope: 'platform' | 'event' | 'stand'; eventId?: unknown; standId?: unknown }>
+    ) {
+        const { user, sessionToken } = await createAuthSession();
+        for (const assignment of assignments) {
+            const role = await RoleModel.findOneAndUpdate(
+                { slug: assignment.slug, scope: assignment.scope },
+                {
+                    $setOnInsert: {
+                        name: assignment.slug,
+                        slug: assignment.slug,
+                        scope: assignment.scope,
+                        permissions: [],
+                        isSystem: true,
+                        isActive: true
+                    }
+                },
+                { upsert: true, new: true }
+            );
+            await UserRoleModel.create({
+                userId: user._id,
+                roleId: role._id,
+                eventId: assignment.eventId ?? null,
+                standId: assignment.standId ?? null,
+                isActive: true
+            });
+        }
+        return sessionToken;
+    }
+
+    it('event-admin riceve 403 sul report stand-specifico, ma vede il report aggregato dell’evento', async () => {
+        const env = await setupReportEnvironment();
+        const order = await createOrder(
+            env.sessionToken,
+            env.event._id.toString(),
+            env.stand1._id.toString(),
+            env.eventProduct1._id.toString(),
+            env.station1._id.toString(),
+            2,
+            { creditAmount: 0 }
+        );
+        expect(order.status).toBe(201);
+
+        const eventAdminToken = await createScopedSession([
+            { slug: 'event-admin', scope: 'event', eventId: env.event._id }
+        ]);
+
+        const standRes = await request(app)
+            .get(`/api/orders/report/stand/${env.stand1._id}`)
+            .set('Cookie', `sid=${eventAdminToken}`);
+        expect(standRes.status).toBe(403);
+
+        const eventRes = await request(app)
+            .get(`/api/orders/report/event/${env.event._id}`)
+            .set('Cookie', `sid=${eventAdminToken}`);
+        expect(eventRes.status).toBe(200);
+        const stand1Summary = eventRes.body.stands.find(
+            (s: { standId: string }) => s.standId === env.stand1._id.toString()
+        );
+        expect(stand1Summary.totalRevenue).toBe(20);
+    });
+
+    it('event-cashier riceve 403 sul report stand-specifico', async () => {
+        const env = await setupReportEnvironment();
+        const token = await createScopedSession([
+            { slug: 'event-cashier', scope: 'event', eventId: env.event._id }
+        ]);
+        const res = await request(app)
+            .get(`/api/orders/report/stand/${env.stand1._id}`)
+            .set('Cookie', `sid=${token}`);
+        expect(res.status).toBe(403);
+    });
+
+    it('stand-admin e cashier vedono il report del proprio stand, non degli altri', async () => {
+        const env = await setupReportEnvironment();
+        const standAdminToken = await createScopedSession([
+            { slug: 'stand-admin', scope: 'stand', standId: env.stand1._id }
+        ]);
+        const cashierToken = await createScopedSession([
+            { slug: 'cashier', scope: 'stand', standId: env.stand2._id }
+        ]);
+
+        const own = await request(app)
+            .get(`/api/orders/report/stand/${env.stand1._id}`)
+            .set('Cookie', `sid=${standAdminToken}`);
+        expect(own.status).toBe(200);
+
+        const other = await request(app)
+            .get(`/api/orders/report/stand/${env.stand2._id}`)
+            .set('Cookie', `sid=${standAdminToken}`);
+        expect(other.status).toBe(403);
+
+        const cashierOwn = await request(app)
+            .get(`/api/orders/report/stand/${env.stand2._id}`)
+            .set('Cookie', `sid=${cashierToken}`);
+        expect(cashierOwn.status).toBe(200);
+    });
+
+    it('event-admin con assegnazione stand-admin esplicita su uno stand vede solo quel report stand', async () => {
+        const env = await setupReportEnvironment();
+        const token = await createScopedSession([
+            { slug: 'event-admin', scope: 'event', eventId: env.event._id },
+            { slug: 'stand-admin', scope: 'stand', eventId: env.event._id, standId: env.stand1._id }
+        ]);
+
+        const granted = await request(app)
+            .get(`/api/orders/report/stand/${env.stand1._id}`)
+            .set('Cookie', `sid=${token}`);
+        expect(granted.status).toBe(200);
+
+        const notGranted = await request(app)
+            .get(`/api/orders/report/stand/${env.stand2._id}`)
+            .set('Cookie', `sid=${token}`);
+        expect(notGranted.status).toBe(403);
+    });
+});

@@ -4,6 +4,21 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 ## Bug riscontrati in questa sessione
 - _(nessun bug aperto: vedi CHANGELOG.md)_
 
+## In corso
+_(Regola generale: spostare qui come prima cosa ogni task che intendiamo affrontare nella sessione corrente. Quando chiusa, rimuoverla da qui e registrarla in CHANGELOG.md nello stesso commit del codice.)_
+
+- _(nessun task in corso)_
+
+## Note del supervisore
+_(Note ricevute dal supervisore. Ogni nota va analizzata e risolta: implementazione + registrazione in CHANGELOG, oppure decisione esplicita documentata qui. Priorità tra parentesi quadre.)_
+
+- [Alta] **Gestione ruoli per utente (UX/admin)**: si parte dall'elenco degli utenti e per ogni utente si vedono i ruoli assegnati e quelli assegnabili, modificabili in place. Admin di evento assegna i ruoli su uno specifico evento; admin di piattaforma assegna solo ruoli di admin di evento. (Attuale `UserRolesPage` è una lista globale assegnazioni + form separato; da riprogettare.)
+- [Sicurezza Alta — **RISOLTA 26/12/2026**, vedi CHANGELOG] **Visibilità dati stand**: solo l'amministratore di uno stand può vedere le informazioni relative al proprio stand (nemmeno l'event-admin, che richiederebbe un ruolo dedicato). L'event-admin può vedere i dati aggregati della manifestazione (compresi i fatturati dei diversi stand). Verificare/auditare controller e report ordini/stand (oggi `getStandReport` e alcune letture consentono accesso event-admin/staff evento). _Decisione confermata_: il ruolo dedicato è lo `stand-admin` esistente (scope `stand`, assegnazione esplicita sullo stand, additiva a `event-admin`); `GET /orders/report/stand/:standId` ora è 403 per event-admin/event-cashier senza quell'assegnazione, mentre il report aggregato evento resta accessibile con i fatturati per stand. Invariati (conferma prodotto): lettura/gestione ordini operativa, `gift-stats`, `resetOrderCounter`, `deleteStandOrders`; `cashier` mantenuto.
+- [Bassa] **PWA icona vecchia**: la PWA presenta ancora la vecchia icona SVG anziché la nuova. Verificare asset in `frontend/public` + `vite.customer.config.ts` manifest/icons e cache PWA.
+- [Alta] **Gestione POI evento mancante**: non esiste più la possibilità di gestire i POI di un evento. Aggiungere una voce al menu di gestione per la gestione completa dei POI collegati all'evento attivo (backend ha già route `/api/pois` e `/api/contests/contest-pois`; manca UI/menu dedicata).
+- [Alta] **Home page: priorità a blog ed eventi + UI liquid/glass responsive**: dare più importanza a blog e agli eventi rispetto alla piattaforma; UX migliore con enhancement UI verso stili liquid/glass, massimamente responsive. (Impatto soprattutto `frontend/src/pages/HomePage.tsx` + stili.)
+- [Media] **Blog: pubblicazione programmata e scadenza**: le notizie devono prevedere opzionalmente data di pubblicazione (se assente pubblica subito) e data di scadenza (se assente mostrata sempre; se scaduta solo nello storico). Prevedere pagina di ricerca/archivio nel blog. (Richiede model + API + filtri + UI edit/lista/archivio.)
+
 ## Prossime Implementazioni
 
 ### Piano sicurezza (priorità) — ref. `docs/sicurezza/`
