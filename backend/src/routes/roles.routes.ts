@@ -9,5 +9,6 @@ export const rolesRouter = Router();
 
 rolesRouter.use(asyncHandler(authMiddleware));
 
-// SEC-21: elenco ruoli solo per chi gestisce assegnazioni (platform-admin).
-rolesRouter.get('/', asyncHandler(hasRole('platform-admin')), asyncHandler(listRoles));
+// Elenco ruoli: chi gestisce assegnazioni (platform-admin o event-admin).
+// L'event-admin vede solo ruoli assegnabili nel proprio ambito (filtrati in controller).
+rolesRouter.get('/', asyncHandler(hasRole(['platform-admin', 'event-admin'])), asyncHandler(listRoles));

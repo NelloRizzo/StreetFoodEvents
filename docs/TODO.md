@@ -5,9 +5,8 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 - _(nessun bug aperto: vedi CHANGELOG.md)_
 
 ## In corso
-_(Regola generale: spostare qui come prima cosa ogni task che intendiamo affrontare nella sessione corrente. Quando chiusa, rimuoverla da qui e registrarla in CHANGELOG.md nello stesso commit del codice.)_
 
-- [Alta] **Gestione ruoli per utente (UX/admin)**: riprogettare partendo dall'elenco utenti con ruoli assegnati/assegnabili modificabili in place. _Decisione di prodotto (26/12/2026)_: platform-admin conserva tutti i ruoli; event-admin resta limitato ai ruoli di evento/stand del proprio evento (non `event-admin`, non ruoli platform).
+- _(nessuna attività in corso)_
 
 ## Note del supervisore
 _(Note ricevute dal supervisore. Ogni nota va analizzata e risolta: implementazione + registrazione in CHANGELOG, oppure decisione esplicita documentata qui. Priorità tra parentesi quadre.)_

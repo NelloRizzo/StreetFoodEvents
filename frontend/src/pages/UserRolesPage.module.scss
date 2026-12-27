@@ -1,154 +1,35 @@
-/* Stili della pagina "Ruoli utenti".
-   Vive in un modulo dedicato: non va più condiviso con la pagina
-   "Portafogli eventi" (eliminata: i portafogli si gestiscono dalla cassa
-   di cambio del evento). */
-
-.page {
-  padding: 1.5rem 0 3rem;
-}
-
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: start;
-  gap: 1rem;
-  margin-bottom: 1rem;
-  flex-wrap: wrap;
-}
-
-.title {
-  font-size: clamp(1.8rem, 5vw, 2.8rem);
-  color: var(--color-ink-strong);
-  margin-top: 0.5rem;
-}
-
-.section {
-  margin-bottom: 1.5rem;
-}
-
-.sectionTitle {
-  font-size: 1.1rem;
-  color: var(--color-ink-strong);
-  margin-bottom: 1rem;
-}
-
-.linkRow {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.linkRow select,
-.linkRow input {
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-card);
-  background: #fffaf2;
-  color: var(--color-ink-strong);
-}
-
-.linkRow select {
-  min-width: 240px;
-  flex: 1;
-}
-
-.linkRow input {
-  min-width: 160px;
-  flex: 1;
-}
-
-.primaryBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem;
-  padding: 0.7rem 1.2rem;
-  border-radius: var(--radius-pill);
-  background: var(--color-brand);
-  color: #fffaf2;
-  font-weight: 700;
-  cursor: pointer;
-  border: none;
-  white-space: nowrap;
-}
-
-.primaryBtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.secondaryBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.5rem;
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-strong);
-  color: var(--color-brand);
-  font-weight: 700;
-  cursor: pointer;
-  border: 1px solid var(--color-brand);
-  white-space: nowrap;
-  font-size: 0.85rem;
-}
-
-.dangerBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.5rem;
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: #9f2f1d;
-  font-weight: 700;
-  cursor: pointer;
-  border: 1px solid #e0b3aa;
-  white-space: nowrap;
-  font-size: 0.85rem;
-}
-
-.list {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem 1.2rem;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  background: rgba(255, 250, 242, 0.84);
-}
-
-.cardBody {
-  display: grid;
-  gap: 0.25rem;
-}
-
-.cardName {
-  color: var(--color-ink-strong);
-  font-size: 1.05rem;
-}
-
-.cardMeta {
-  color: var(--color-ink-soft);
-  font-size: 0.78rem;
-}
-
-.cardActions {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-}
-
-.empty {
-  color: var(--color-ink-soft);
-  padding: 1rem 0;
-  text-align: center;
-  font-size: 0.85rem;
-}
+.page { padding: 1.5rem 0 3rem; }
+.header { display: flex; justify-content: space-between; align-items: start; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.title { font-size: clamp(1.8rem, 5vw, 2.8rem); color: var(--color-ink-strong); margin-top: 0.5rem; }
+.subtitle { color: var(--color-ink-soft); margin-top: 0.35rem; }
+.section { margin-bottom: 1.5rem; }
+.filterRow { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.searchInput { padding: 0.6rem 0.85rem; border: 1px solid var(--color-line-strong); border-radius: var(--radius-card); background: #fffaf2; color: var(--color-ink-strong); min-width: 260px; flex: 1; }
+.count { color: var(--color-ink-soft); font-size: 0.85rem; margin-left: auto; }
+.linkRow { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+.linkRow select, .linkRow input { padding: 0.5rem 0.75rem; border: 1px solid var(--color-line-strong); border-radius: var(--radius-card); background: #fffaf2; color: var(--color-ink-strong); min-width: 180px; flex: 1; }
+.primaryBtn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: 0.55rem 1.1rem; border-radius: var(--radius-pill); background: var(--color-brand); color: #fffaf2; font-weight: 700; cursor: pointer; border: none; white-space: nowrap; }
+.primaryBtn:disabled { opacity: 0.5; cursor: default; }
+.secondaryBtn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.4rem; padding: 0.45rem 0.95rem; border-radius: var(--radius-pill); background: var(--color-surface-strong); color: var(--color-brand); font-weight: 700; cursor: pointer; border: 1px solid var(--color-brand); white-space: nowrap; font-size: 0.85rem; }
+.secondaryBtn:disabled { opacity: 0.5; cursor: default; }
+.list { display: grid; gap: 0.9rem; }
+.userCard { padding: 1rem 1.2rem; border: 1px solid var(--color-line); border-radius: var(--radius-card); background: rgba(255, 250, 242, 0.84); display: grid; gap: 0.75rem; }
+.userHeader { display: flex; justify-content: space-between; gap: 1rem; align-items: start; flex-wrap: wrap; }
+.cardBody { display: grid; gap: 0.2rem; }
+.cardName { color: var(--color-ink-strong); font-size: 1.05rem; }
+.cardMeta { color: var(--color-ink-soft); font-size: 0.8rem; }
+.cardActions { display: flex; gap: 0.75rem; align-items: center; }
+.rolesBlock { border-top: 1px solid var(--color-line); padding-top: 0.75rem; }
+.rolesTitle { font-size: 0.8rem; font-weight: 700; color: var(--color-ink-soft); margin-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.03em; }
+.emptyInline { color: var(--color-ink-soft); font-size: 0.85rem; }
+.roleChips { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.roleChip { display: inline-flex; flex-direction: column; gap: 0.15rem; padding: 0.55rem 0.75rem; border-radius: 0.75rem; border: 1px solid var(--color-line); background: #fffaf2; min-width: 180px; }
+.roleChipOff { opacity: 0.65; }
+.roleChipName { color: var(--color-ink-strong); font-weight: 700; font-size: 0.9rem; }
+.roleChipScope { color: var(--color-ink-soft); font-size: 0.75rem; }
+.roleChipActions { display: flex; gap: 0.75rem; margin-top: 0.25rem; }
+.textBtn { background: none; border: none; padding: 0; color: var(--color-brand); font-weight: 700; cursor: pointer; font-size: 0.8rem; text-decoration: underline; }
+.textBtnDanger { background: none; border: none; padding: 0; color: #9f2f1d; font-weight: 700; cursor: pointer; font-size: 0.8rem; text-decoration: underline; }
+.addBox { border-top: 1px dashed var(--color-line-strong); padding-top: 0.75rem; }
+.pager { display: flex; gap: 1rem; align-items: center; justify-content: center; margin-top: 1rem; flex-wrap: wrap; }
+.empty { color: var(--color-ink-soft); padding: 1rem 0; text-align: center; font-size: 0.85rem; }

@@ -288,3 +288,79 @@ describe('UserRoles API', () => {
         expect(res.status).toBe(401);
     });
 });
+
+describe('UserRoles API - event-admin scope (controller enforced)', () => {
+    async function createEventAdminSession(eventId: import('mongoose').Types.ObjectId) {
+        const user = await UserModel.create({
+            firstName: 'EA', lastName: 'Manager', email: `ea-${Date.now()}-${Math.random()}@test.com`,
+            passwordHash: await argon2.hash('Password123!'), isActive: true
+        });
+        const role = await RoleModel.findOneAndUpdate(
+            { slug: 'event-admin', scope: 'event' },
+            { $set: { name: 'Event Admin', slug: 'event-admin', scope: 'event', permissions: ['manage'], isActive: true, isSystem: true } },
+            { upsert: true, new: true }
+        );
+        await UserRoleModel.create({ userId: user._id, roleId: role!._id, eventId, isActive: true });
+        const sessionToken = generateSessionToken();
+        await SessionModel.create({ userId: user._id, tokenHash: hashSessionToken(sessionToken), expiresAt: getSessionExpiryDate(), lastActivityAt: new Date() });
+        return { user, sessionToken };
+    }
+
+    it('event-admin can list roles but only assignable (event/stand, no event-admin, no platform)', async () => {
+        app = createTestApp();
+        const event = await EventModel.create({ name: 'E', location: { label: 'L', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } }, startDate: new Date('2026-06-01'), endDate: new Date('2026-06-07'), currencyName: 'TC' });
+        const { sessionToken } = await createEventAdminSession(event._id);
+        await RoleModel.create({ name: 'Stand Admin', slug: 'stand-admin', scope: 'stand', permissions: [] });
+        await RoleModel.create({ name: 'Platform Admin', slug: 'platform-admin', scope: 'platform', permissions: [], isSystem: true });
+
+        const res = await request(app).get('/api/roles').set('Cookie', `sid=${sessionToken}`);
+        expect(res.status).toBe(200);
+        const slugs = res.body.items.map((r: { slug: string }) => r.slug);
+        expect(slugs).toContain('stand-admin');
+        expect(slugs).not.toContain('event-admin');
+        expect(slugs).not.toContain('platform-admin');
+    });
+
+    it('event-admin cannot assign event-admin role (403) but can assign stand-admin on own event stand', async () => {
+        app = createTestApp();
+        const event = await EventModel.create({ name: 'E', location: { label: 'L', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } }, startDate: new Date('2026-06-01'), endDate: new Date('2026-06-07'), currencyName: 'TC' });
+        const otherEvent = await EventModel.create({ name: 'E2', location: { label: 'L', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } }, startDate: new Date('2026-06-01'), endDate: new Date('2026-06-07'), currencyName: 'TC' });
+        const { sessionToken } = await createEventAdminSession(event._id);
+        const target = await UserModel.create({ firstName: 'T', lastName: 'U', email: `t-${Date.now()}@test.com`, passwordHash: await argon2.hash('Password123!'), isActive: true });
+        const standRole = await RoleModel.create({ name: 'Stand Admin', slug: 'stand-admin-scope', scope: 'stand', permissions: [] });
+        const eventAdminRole = await RoleModel.findOne({ slug: 'event-admin', scope: 'event' });
+        const stand = await (await import('../../models/stand.model')).StandModel.create({ name: 'S', eventIds: [event._id] });
+        const otherStand = await (await import('../../models/stand.model')).StandModel.create({ name: 'S2', eventIds: [otherEvent._id] });
+
+        const denied = await request(app).post('/api/user-roles').set('Cookie', `sid=${sessionToken}`)
+            .send({ userId: target._id.toString(), roleId: eventAdminRole!._id.toString(), eventId: event._id.toString() });
+        expect(denied.status).toBe(403);
+
+        const ok = await request(app).post('/api/user-roles').set('Cookie', `sid=${sessionToken}`)
+            .send({ userId: target._id.toString(), roleId: standRole._id.toString(), standId: stand._id.toString() });
+        expect(ok.status).toBe(201);
+
+        const crossEvent = await request(app).post('/api/user-roles').set('Cookie', `sid=${sessionToken}`)
+            .send({ userId: target._id.toString(), roleId: standRole._id.toString(), standId: otherStand._id.toString() });
+        expect(crossEvent.status).toBe(403);
+    });
+
+    it('event-admin can list manageable users and paginated user-roles for own scope', async () => {
+        app = createTestApp();
+        const event = await EventModel.create({ name: 'E', location: { label: 'L', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } }, startDate: new Date('2026-06-01'), endDate: new Date('2026-06-07'), currencyName: 'TC' });
+        const { sessionToken } = await createEventAdminSession(event._id);
+
+        const usersRes = await request(app).get('/api/user-roles/users?search=ea&limit=10&page=1').set('Cookie', `sid=${sessionToken}`);
+        expect(usersRes.status).toBe(200);
+        expect(usersRes.body.page).toBe(1);
+        expect(Array.isArray(usersRes.body.items)).toBe(true);
+        expect(typeof usersRes.body.total).toBe('number');
+
+        const listRes = await request(app).get(`/api/user-roles?eventId=${event._id.toString()}`).set('Cookie', `sid=${sessionToken}`);
+        expect(listRes.status).toBe(200);
+        // should not leak platform roles; only own event-admin assignment visible/allowed
+        for (const item of listRes.body.items) {
+            expect(['event-admin', 'event-cashier', 'exchange-admin', 'contest-admin', 'stand-admin', 'stand-staff', 'cashier', 'photo-admin', 'photo-print']).toContain(item.roleId.slug);
+        }
+    });
+});

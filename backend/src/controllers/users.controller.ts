@@ -65,19 +65,30 @@ function toUserSelectResponse(user: {
   };
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export async function listUsers(req: Request, res: Response) {
   const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
   const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 200);
   const page = Math.max(Number(req.query.page) || 1, 1);
   const skip = (page - 1) * limit;
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
-  const query = UserModel.find()
+  const filter: Record<string, unknown> = {};
+  if (search) {
+    const rx = new RegExp(escapeRegex(search), 'i');
+    filter.$or = [{ firstName: rx }, { lastName: rx }, { email: rx }];
+  }
+
+  const query = UserModel.find(filter)
     .collation({ locale: 'it', strength: 2 })
     .sort({ lastName: 1, firstName: 1 })
     .select('-passwordHash');
   if (hasPaging) query.skip(skip).limit(limit);
 
-  const [users, total] = await Promise.all([query, UserModel.countDocuments()]);
+  const [users, total] = await Promise.all([query, UserModel.countDocuments(filter)]);
 
   return res.status(200).json({
     items: users.map(toUserResponse),
