@@ -11,7 +11,6 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 ## Note del supervisore
 _(Note ricevute dal supervisore. Ogni nota va analizzata e risolta: implementazione + registrazione in CHANGELOG, oppure decisione esplicita documentata qui. Priorità tra parentesi quadre.)_
 
-- [Alta] **Gestione ruoli per utente (UX/admin)**: si parte dall'elenco degli utenti e per ogni utente si vedono i ruoli assegnati e quelli assegnabili, modificabili in place. Admin di evento assegna i ruoli su uno specifico evento; admin di piattaforma assegna solo ruoli di admin di evento. (Attuale `UserRolesPage` è una lista globale assegnazioni + form separato; da riprogettare.) _Decisione di prodotto (26/12/2026)_: «admin di piattaforma assegna solo ruoli di admin di evento» si interpreta come **platform-admin conserva la facoltà di assegnare tutti i ruoli**, mentre **event-admin resta limitato ai ruoli di evento/stand del proprio evento** (non può assegnare `event-admin` né ruoli platform). La riprogettazione UX parte dall'elenco utenti con assegnazioni modificabili in place.
 - [Bassa] **PWA icona vecchia**: la PWA presenta ancora la vecchia icona SVG anziché la nuova. Verificare asset in `frontend/public` + `vite.customer.config.ts` manifest/icons e cache PWA.
 
 - [Alta] **Home page: priorità a blog ed eventi + UI liquid/glass responsive**: dare più importanza a blog e agli eventi rispetto alla piattaforma; UX migliore con enhancement UI verso stili liquid/glass, massimamente responsive. (Impatto soprattutto `frontend/src/pages/HomePage.tsx` + stili.)
