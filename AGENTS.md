@@ -361,13 +361,13 @@ l** L.control.layers in basso a sinistra per scegliere Satellite/Mappa, e nel ti
 ### API routes — POI evento
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| GET | `/api/pois?eventId=` | no | Lista POI (`?eventId=` opzionale, 400 se malformato). Usata da mappa e dettaglio pubblico |
-| GET | `/api/pois/:poiId` | no | Dettaglio POI |
-| POST | `/api/pois` | contest-admin / event-admin / platform-admin | Crea POI dell'evento (`eventId`, `name`, `location { type:'Point', coordinates:[lng,lat] }`, `description`, `iconType`, `iconImage`, `coverImage`, `gallery`). **Scope verificato nel controller** via `getScopeAssignments` (platform-admin o ruolo evento sull'`eventId` del body): 403 cross-evento, 404 evento inesistente |
-| PATCH | `/api/pois/:poiId` | contest-admin / event-admin / platform-admin | Modifica POI; scope verificato sull'`eventId` del documento, validazione `name`/`location` |
+| GET | `/api/pois?eventId=` | no | Lista POI (`?eventId=` opzionale, 400 se malformato). Usata da mappa e dettaglio pubblico; `description` HTML sanificato in lettura |
+| GET | `/api/pois/:poiId` | no | Dettaglio POI (`description` HTML sanificato in lettura) |
+| POST | `/api/pois` | contest-admin / event-admin / platform-admin | Crea POI dell'evento (`eventId`, `name`, `location { type:'Point', coordinates:[lng,lat] }`, `description` richtext HTML sanificato, `iconType`, `iconImage`, `coverImage`, `gallery`). **Scope verificato nel controller** via `getScopeAssignments` (platform-admin o ruolo evento sull'`eventId` del body): 403 cross-evento, 404 evento inesistente |
+| PATCH | `/api/pois/:poiId` | contest-admin / event-admin / platform-admin | Modifica POI; scope verificato sull'`eventId` del documento, validazione `name`/`location`, `description` sanificata |
 | DELETE | `/api/pois/:poiId` | contest-admin / event-admin / platform-admin | Elimina POI; scope verificato sull'`eventId` del documento |
 
-Gestione UI: `/admin/events/:eventId/pois` (`EventPoisManagePage`, voce «Punti di interesse» nella sidebar «Gestione»), usa `useAdminEvent().selectedEventId` e `MapPicker` centrato sulle coordinate dell'evento. I POI creati confluiscono anche nel pool dei ContestPOI (`syncContestPoisForEvent`).
+Gestione UI: `/admin/events/:eventId/pois` (`EventPoisManagePage`, voce «Punti di interesse» nella sidebar «Gestione»), usa `useAdminEvent().selectedEventId`, `MapPicker` centrato sulle coordinate dell'evento e `RichEditor` (`imageUploadType="poi"`) per la descrizione richtext (renderizzata come markup anche in elenco e in `PoiDetailPage`). I POI creati confluiscono anche nel pool dei ContestPOI (`syncContestPoisForEvent`).
 
 ### API routes — Contest POI
 | Method | Route | Auth | Description |

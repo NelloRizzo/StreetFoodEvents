@@ -65,7 +65,7 @@ export function PoiDetailPage() {
         )}
 
         {poi.description && (
-          <p className={styles.description}>{poi.description}</p>
+          <div className={styles.description} dangerouslySetInnerHTML={{ __html: poi.description }} />
         )}
 
         {poi.gallery.length > 0 && (

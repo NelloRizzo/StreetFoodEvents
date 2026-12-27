@@ -3,8 +3,10 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { ImageUploader } from '../components/ImageUploader'
 import { MapPicker } from '../components/MapPicker'
+import { RichEditor } from '../components/RichEditor'
 import { useAdminEvent } from '../layouts/AdminEventContext'
 import { apiRequest } from '../lib/api'
+import { stripHtml } from '../lib/socialMenu'
 import { POI_ICON_TYPES, createPoi, deletePoi, listPois, poiIconLabel, updatePoi, type Poi } from '../lib/pois'
 import type { UploadedImage } from '../lib/upload'
 import styles from './EventPoisManagePage.module.scss'
@@ -44,6 +46,9 @@ export function EventPoisManagePage() {
 
   const [form, setForm] = useState<PoiForm>(emptyForm)
   const [editingId, setEditingId] = useState<string | null>(null)
+  /* TipTap legge `content` solo al mount: la chiave forza il reset dell'editor
+   * quando si passa da creazione a modifica (o si annulla una modifica). */
+  const [editorKey, setEditorKey] = useState(0)
   const [saving, setSaving] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Poi | null>(null)
   const [alertMessage, setAlertMessage] = useState<string | null>(null)
@@ -110,10 +115,12 @@ export function EventPoisManagePage() {
   const resetForm = () => {
     setForm(emptyForm)
     setEditingId(null)
+    setEditorKey((k) => k + 1)
   }
 
   const startEdit = (poi: Poi) => {
     setEditingId(poi.id)
+    setEditorKey((k) => k + 1)
     setForm({
       name: poi.name,
       description: poi.description ?? '',
@@ -148,7 +155,9 @@ export function EventPoisManagePage() {
     const payload = {
       eventId: selectedEventId,
       name: form.name.trim(),
-      description: form.description.trim() || null,
+      /* L'editor vuoto produce '<p></p>': senza stripHtml salveremmo markup
+       * vuoto invece di null (come fa ProductsPage). */
+      description: stripHtml(form.description) ? form.description.trim() : null,
       location: { type: 'Point' as const, coordinates: [lng, lat] as [number, number] },
       iconType: form.iconType || null,
       iconImage: form.iconImage,
@@ -232,12 +241,14 @@ export function EventPoisManagePage() {
                 </div>
 
                 <div className={styles.field}>
-                  <label htmlFor="poi-description">Descrizione</label>
-                  <textarea
-                    id="poi-description"
-                    rows={3}
+                  <label>Descrizione</label>
+                  <RichEditor
+                    key={editorKey}
                     value={form.description}
-                    onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                    onChange={(html) => setForm((prev) => ({ ...prev, description: html }))}
+                    placeholder="Descrizione del POI con formattazione (opzionale)"
+                    maxLength={5000}
+                    imageUploadType="poi"
                   />
                 </div>
 
@@ -316,7 +327,9 @@ export function EventPoisManagePage() {
                         <span className={styles.meta}>
                           {poi.location.coordinates[1]?.toFixed(5)}, {poi.location.coordinates[0]?.toFixed(5)}
                         </span>
-                        {poi.description && <p className={styles.desc}>{poi.description}</p>}
+                        {poi.description && (
+                          <div className={styles.desc} dangerouslySetInnerHTML={{ __html: poi.description }} />
+                        )}
                         {selectedEventId && (
                           <a className={styles.detailLink} href={`/events/${selectedEventId}/pois/${poi.id}`} target="_blank" rel="noopener noreferrer">
                             Apri dettaglio pubblico

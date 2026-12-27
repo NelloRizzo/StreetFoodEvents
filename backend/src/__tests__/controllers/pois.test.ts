@@ -212,6 +212,88 @@ describe('POIs API', () => {
     });
 });
 
+describe('POIs API — descrizione richtext', () => {
+    async function createEvent() {
+        return EventModel.create({
+            name: 'POI Rich Event',
+            location: { label: 'Loc', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-06-01'),
+            endDate: new Date('2026-06-07'),
+            currencyName: 'TC'
+        });
+    }
+
+    it('sanitizza l’HTML in creazione conservando la formattazione', async () => {
+        app = createTestApp();
+        const { sessionToken } = await createAuthSession();
+        const event = await createEvent();
+
+        const res = await request(app)
+            .post('/api/pois')
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({
+                eventId: event._id.toString(),
+                name: 'Info Point',
+                description: '<p>Testo <strong>grassetto</strong> <em>corsivo</em> <a href="javascript:alert(1)">link</a><script>evil()</script></p>',
+                location: { type: 'Point', coordinates: [12.5, 41.9] }
+            });
+
+        expect(res.status).toBe(201);
+        expect(res.body.item.description).toContain('<strong>grassetto</strong>');
+        expect(res.body.item.description).toContain('<em>corsivo</em>');
+        expect(res.body.item.description).not.toContain('<script');
+        expect(res.body.item.description).not.toContain('javascript:');
+    });
+
+    it('sanitizza l’HTML in modifica e permette di svuotare la descrizione', async () => {
+        app = createTestApp();
+        const { sessionToken } = await createAuthSession();
+        const event = await createEvent();
+        const poi = await POIModel.create({
+            eventId: event._id,
+            name: 'Info Point',
+            location: { type: 'Point', coordinates: [12.5, 41.9] }
+        });
+
+        const patched = await request(app)
+            .patch(`/api/pois/${poi._id}`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ description: '<ul><li>Primo</li><li>Secondo<img src="x" onerror="evil()"></li></ul>' });
+
+        expect(patched.status).toBe(200);
+        expect(patched.body.item.description).toContain('<li>Primo</li>');
+        expect(patched.body.item.description).not.toContain('onerror');
+
+        const cleared = await request(app)
+            .patch(`/api/pois/${poi._id}`)
+            .set('Cookie', `sid=${sessionToken}`)
+            .send({ description: null });
+
+        expect(cleared.status).toBe(200);
+        expect(cleared.body.item.description).toBeNull();
+    });
+
+    it('sanitizza in lettura i POI salvati prima della regola', async () => {
+        app = createTestApp();
+        const event = await createEvent();
+        const poi = await POIModel.create({
+            eventId: event._id,
+            name: 'Info Point',
+            description: '<p>Vecchio <strong>testo</strong><script>evil()</script></p>',
+            location: { type: 'Point', coordinates: [12.5, 41.9] }
+        });
+
+        const detail = await request(app).get(`/api/pois/${poi._id}`);
+        expect(detail.status).toBe(200);
+        expect(detail.body.item.description).toContain('<strong>testo</strong>');
+        expect(detail.body.item.description).not.toContain('<script');
+
+        const list = await request(app).get(`/api/pois?eventId=${event._id}`);
+        expect(list.status).toBe(200);
+        expect(list.body.items[0]!.description).not.toContain('<script');
+    });
+});
+
 describe('POIs API — scope evento (SEC-23)', () => {
     async function createEvents() {
         const eventA = await EventModel.create({

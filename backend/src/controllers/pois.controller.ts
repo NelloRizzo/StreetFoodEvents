@@ -4,6 +4,14 @@ import { Types } from 'mongoose';
 import { EventModel } from '../models/event.model';
 import { POIModel } from '../models/poi.model';
 import { getScopeAssignments } from '../services/authorization-scope.service';
+import { sanitizeHtmlContent } from '../utils/html-sanitizer';
+
+/* La descrizione dei POI e' HTML del RichEditor: si sanitizza in scrittura
+ * e in lettura (difesa in profondita' per i record scritti prima della regola,
+ * che il frontend renderizza come markup). */
+function normalizeDescription(value: unknown): string | null {
+    return typeof value === 'string' ? sanitizeHtmlContent(value) : null;
+}
 
 function isValidObjectId(value: string | undefined): value is string {
     return value !== undefined && Types.ObjectId.isValid(value);
@@ -49,7 +57,7 @@ function toPoiResponse(poi: {
         id: poi._id.toString(),
         eventId: poi.eventId.toString(),
         name: poi.name,
-        description: poi.description ?? null,
+        description: sanitizeHtmlContent(poi.description ?? null),
         location: poi.location,
         iconType: poi.iconType ?? null,
         iconImage: poi.iconImage ?? null,
@@ -134,7 +142,7 @@ export async function createPoi(req: Request, res: Response) {
     const poi = await POIModel.create({
         eventId,
         name: name.trim(),
-        description: description ?? null,
+        description: normalizeDescription(description),
         location,
         iconType: iconType ?? null,
         iconImage: iconImage ?? null,
@@ -184,7 +192,7 @@ export async function updatePoi(req: Request, res: Response) {
     }
 
     if (description !== undefined) {
-        poi.description = description;
+        poi.description = normalizeDescription(description);
     }
 
     if (location !== undefined) {
