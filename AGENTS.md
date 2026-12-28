@@ -278,6 +278,7 @@ l** L.control.layers in basso a sinistra per scegliere Satellite/Mappa, e nel ti
 | Route | Element | Description |
 |---|---|---|
 | `/events/:eventId/stands/:standId/ordersqueue` | StandDisplayPage | Coda Ordini: display fullscreen pubblico ordini in lavorazione (auto-refresh 5s) |
+| `/events/:eventId/stands/:standId/promo` | StandPromoPage | Pagina promo TV (monitor autonomo 24/28", route standalone senza chrome): slideshow foto prodotti (immagine, descrizione, ingredienti, allergeni, durata `?seconds=` default 8 s clamp 3–60) a sinistra + menu completo sempre visibile a destra; link «Pagina promo TV» in `StandManagePage` |
 
 ### Frontend — Adesione stand
 | Route | Element | Description |

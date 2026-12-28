@@ -24,6 +24,7 @@ import { StandManagePage } from './pages/StandManagePage'
 import { StandOrdersPage } from './pages/StandOrdersPage'
 import { StandDisplayPage } from './pages/StandDisplayPage'
 import { StandTrackingPage } from './pages/StandTrackingPage'
+import { StandPromoPage } from './pages/StandPromoPage'
 import { StationQueuePage } from './pages/StationQueuePage'
 import { ThemePreviewPage } from './pages/ThemePreviewPage'
 import { UsersPage } from './pages/UsersPage'
@@ -225,6 +226,7 @@ export const router = createBrowserRouter([
   /* ── Standalone routes (no layout) ── */
   { path: 'orders/station/:stationId', element: <StationQueuePage /> },
   { path: 'events/:eventId/stands/:standId/tracking', element: <StandTrackingPage /> },
+  { path: 'events/:eventId/stands/:standId/promo', element: <StandPromoPage /> },
   { path: 'flyer', element: <FlyerPage /> },
   // PRIMA di show/:entityType/:alias: il link annidato ha un segmento in piu'.
   { path: 'show/stand/:eventAlias/:standAlias', element: <AliasRedirectPage /> },

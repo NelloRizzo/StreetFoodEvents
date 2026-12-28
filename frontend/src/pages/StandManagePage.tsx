@@ -234,6 +234,19 @@ export function StandManagePage() {
                 <span className={manageStyles.actionDesc}>Pagina dedicata: banner, logo e nome dello stand nel tema evento</span>
               </a>
             )}
+
+            {selectedEventId && eventOngoing && (
+              <a
+                className={manageStyles.actionCard}
+                href={publicAppPath(`/events/${selectedEventId}/stands/${standId}/promo`)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span className={manageStyles.actionIcon}>{'\u{1F4FA}'}</span>
+                <span className={manageStyles.actionTitle}>Pagina promo TV</span>
+                <span className={manageStyles.actionDesc}>Menu completo e slideshow dei prodotti con foto, descrizione e allergeni</span>
+              </a>
+            )}
           </div>
         </section>
       )}

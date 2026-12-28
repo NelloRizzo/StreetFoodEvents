@@ -33,6 +33,7 @@ import { GuidePage } from './pages/GuidePage'
 import { ThemePreviewPage } from './pages/ThemePreviewPage'
 import { StationQueuePage } from './pages/StationQueuePage'
 import { StandTrackingPage } from './pages/StandTrackingPage'
+import { StandPromoPage } from './pages/StandPromoPage'
 import { AliasRedirectPage } from './pages/AliasRedirectPage'
 import { ActivationPage } from './pages/ActivationPage'
 import { AdhesionFormPublicPage } from './pages/AdhesionFormPublicPage'
@@ -107,6 +108,7 @@ export const customerRouter = createBrowserRouter(
     { path: '/flyer', element: <FlyerPage /> },
     { path: '/orders/station/:stationId', element: <StationQueuePage /> },
     { path: '/events/:eventId/stands/:standId/tracking', element: <StandTrackingPage /> },
+    { path: '/events/:eventId/stands/:standId/promo', element: <StandPromoPage /> },
     /* Link annidato (evento + stand): va messo PRIMA di quello semplice, che ha
        un segmento in meno e altrimenti non lo raggiungerebbe. */
     { path: '/show/stand/:eventAlias/:standAlias', element: <AliasRedirectPage /> },
