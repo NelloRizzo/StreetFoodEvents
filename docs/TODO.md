@@ -2,7 +2,6 @@
 _(ogni voce è separata dalle altre con una riga bianca)_
 
 ## Bug riscontrati in questa sessione
-- [Media] A seguito delle modifiche sulla sicurezza, non riesco più a fare confronti tra eventi
 - [Media] Il riordinamento delle postazioni non funziona
 - [Media] Quando duplico un prodotto l'immagine resta collegata ad uno dei due e quando cambio l'immagine di uno, l'altro non trova l'immagine
 
@@ -14,11 +13,8 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 _(Note ricevute dal supervisore. Ogni nota va analizzata e risolta: implementazione + registrazione in CHANGELOG, oppure decisione esplicita documentata qui. Priorità tra parentesi quadre.)_
 
 - [Bassa] La fase di wakeup del backend deve essere evidenziata attraverso un'icona di caricamento (login e caricamento eventi in home)
-
 - [Media] I prodotti di uno stand possono prevedere la riassegnazione della postazione dopo l'inserimento in menu
-
 - [Bassa] **PWA icona vecchia**: la PWA presenta ancora la vecchia icona SVG anziché la nuova. Verificare asset in `frontend/public` + `vite.customer.config.ts` manifest/icons e cache PWA.
-
 - [Alta] **Home page: priorità a blog ed eventi + UI liquid/glass responsive**: dare più importanza a blog e agli eventi rispetto alla piattaforma; UX migliore con enhancement UI verso stili liquid/glass, massimamente responsive. (Impatto soprattutto `frontend/src/pages/HomePage.tsx` + stili.)
 - [Media] **Blog: pubblicazione programmata e scadenza**: le notizie devono prevedere opzionalmente data di pubblicazione (se assente pubblica subito) e data di scadenza (se assente mostrata sempre; se scaduta solo nello storico). Prevedere pagina di ricerca/archivio nel blog. (Richiede model + API + filtri + UI edit/lista/archivio.)
 

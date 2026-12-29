@@ -58,7 +58,7 @@ async function createSession(userId: Types.ObjectId) {
 }
 
 async function assignRole(userId: Types.ObjectId, slug: string, scope: 'platform' | 'event' | 'stand', eventId?: Types.ObjectId) {
-    const role = await RoleModel.create({
+    const role = await RoleModel.findOne({ slug, scope }) ?? await RoleModel.create({
         name: slug,
         scope,
         slug,
@@ -966,5 +966,82 @@ describe('Integration — Event analytics, resoconto token', () => {
         const res = await getAnalytics(env.adminSession, env.event._id.toString());
         expect(res.body.tokens.period.spent).toBe(0);
         expect(res.body.tokensByProduct).toEqual([]);
+    });
+});
+
+describe('Integration — Confronto eventi', () => {
+    it('include gli ordini dell\'ultimo giorno anche con endDate a mezzanotte UTC (date-only del form)', async () => {
+        app = createTestApp();
+
+        const admin = await createUser('compare-admin');
+        const session = await createSession(admin._id);
+
+        /* `endDate` arriva da <input type="date">: mezzanotte UTC dell'ultimo
+           giorno, NON fine giornata. Il confronto deve usare la stessa finestra
+           di /events/:eventId/analytics, altrimenti azzera l'ultimo giorno. */
+        const eventA = await EventModel.create({
+            name: 'Edizione A',
+            location: { label: 'Loc A', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-07-10T00:00:00.000Z'),
+            endDate: new Date('2026-07-12T00:00:00.000Z'),
+            currencyName: 'TC',
+            cashPaymentsEnabled: true
+        });
+        const eventB = await EventModel.create({
+            name: 'Edizione B',
+            location: { label: 'Loc B', coordinates: { type: 'Point', coordinates: [12.5, 41.9] } },
+            startDate: new Date('2026-08-01T00:00:00.000Z'),
+            endDate: new Date('2026-08-01T00:00:00.000Z'),
+            currencyName: 'TC',
+            cashPaymentsEnabled: true
+        });
+        await assignRole(admin._id, 'event-admin', 'event', eventA._id);
+        await assignRole(admin._id, 'event-admin', 'event', eventB._id);
+
+        const standA = await StandModel.create({ name: 'Stand A', eventIds: [eventA._id] });
+        const standB = await StandModel.create({ name: 'Stand B', eventIds: [eventB._id] });
+        const stationA = await StationModel.create({ standId: standA._id, name: 'Stazione A' });
+        const stationB = await StationModel.create({ standId: standB._id, name: 'Stazione B' });
+        const product = await ProductModel.create({ name: 'Panino', price: 5 });
+        const epA = await EventProductModel.create({
+            eventId: eventA._id, standId: standA._id, productId: product._id,
+            stationIds: [stationA._id], categoryIds: ['Panini']
+        });
+        const epB = await EventProductModel.create({
+            eventId: eventB._id, standId: standB._id, productId: product._id,
+            stationIds: [stationB._id], categoryIds: ['Panini']
+        });
+
+        const order = (eventId: Types.ObjectId, standId: Types.ObjectId, stationId: Types.ObjectId, epId: Types.ObjectId, createdAt: Date) =>
+            OrderModel.create({
+                eventId, standId, orderNumber: 1, userId: admin._id,
+                status: 'completed', paymentStatus: 'paid',
+                total: 5, creditAmountUsed: 0, isPos: false, isGift: false,
+                items: [{
+                    eventProductId: epId, productId: product._id,
+                    stationId, stationName: 'Stazione',
+                    productName: 'Panino', quantity: 1, unitPrice: 5, subtotal: 5
+                }],
+                createdAt
+            });
+
+        await order(eventA._id, standA._id, stationA._id, epA._id, new Date('2026-07-10T14:00:00.000Z'));
+        await order(eventA._id, standA._id, stationA._id, epA._id, new Date('2026-07-12T14:00:00.000Z'));
+        await order(eventB._id, standB._id, stationB._id, epB._id, new Date('2026-08-01T14:00:00.000Z'));
+
+        const compare = await request(app)
+            .get(`/api/events/compare?ids=${eventA._id.toString()},${eventB._id.toString()}`)
+            .set('Cookie', `sid=${session}`);
+
+        expect(compare.status).toBe(200);
+        expect(compare.body.events).toHaveLength(2);
+        expect(compare.body.events[0].totals.orders).toBe(2);
+        expect(compare.body.events[1].totals.orders).toBe(1);
+        expect(compare.body.events[1].totals.revenue).toBe(5);
+
+        /* Il confronto e la singola analisi devono concordare sulla stessa finestra. */
+        const single = await getAnalytics(session, eventB._id.toString());
+        expect(single.body.totals.orders).toBe(compare.body.events[1].totals.orders);
+        expect(single.body.window).toEqual(compare.body.events[1].window);
     });
 });

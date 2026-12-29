@@ -598,11 +598,12 @@ export async function compareEvents(req: Request, res: Response) {
         if (!event) {
             return res.status(404).json({ message: 'Event not found' });
         }
-        const data = await buildEventAnalytics(
-            id,
-            event.startDate ? new Date(event.startDate).toISOString() : undefined,
-            event.endDate ? new Date(event.endDate).toISOString() : undefined,
-        );
+        /* Nessun override from/to: `buildEventAnalytics` usa `resolveDateWindow`
+           sull'evento, che porta `endDate` a fine giornata. Passare
+           `endDate.toISOString()` (mezzanotte UTC, come arriva da
+           <input type="date">) escludeva tutti gli ordini dell'ultimo giorno —
+           su un evento di un solo giorno azzerava tutto il confronto. */
+        const data = await buildEventAnalytics(id);
         (data as Record<string, unknown>).feeBands = Array.isArray(event.feeBands) ? event.feeBands : [];
         results.push(data);
     }
