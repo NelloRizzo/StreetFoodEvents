@@ -2,7 +2,6 @@
 _(ogni voce è separata dalle altre con una riga bianca)_
 
 ## Bug riscontrati in questa sessione
-- [Media] Il riordinamento delle postazioni non funziona
 - [Media] Quando duplico un prodotto l'immagine resta collegata ad uno dei due e quando cambio l'immagine di uno, l'altro non trova l'immagine
 
 ## In corso

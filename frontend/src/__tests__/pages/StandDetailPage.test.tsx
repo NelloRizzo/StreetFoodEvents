@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  *  pagina. */
 
 const created: { path: string; body: unknown }[] = []
+const stationItems: { id: string; name: string; sequenceOrder: number }[] = []
 
 vi.mock('../../lib/api', () => ({
   apiRequest: vi.fn(async (path: string, init?: { bodyJson?: unknown }) => {
@@ -29,7 +30,7 @@ vi.mock('../../lib/api', () => ({
         },
       }
     }
-    if (path.startsWith('/stations')) return { items: [{ id: 'st1', name: 'Banco 1', sequenceOrder: 1 }] }
+    if (path.startsWith('/stations')) return { items: stationItems }
     if (path.startsWith('/event-products')) return { items: [] }
     if (path.startsWith('/aliases')) return { items: [] }
     if (path.startsWith('/events/')) {
@@ -90,6 +91,8 @@ const renderPage = (selectedEventId: string | null = 'evt1') =>
 describe('pagina dello stand — i due moduli prodotto', () => {
   beforeEach(() => {
     created.length = 0
+    stationItems.length = 0
+    stationItems.push({ id: 'st1', name: 'Banco 1', sequenceOrder: 1 })
   })
 
   it('il modulo di associazione non chiede piu\' quale evento usare', async () => {
@@ -154,5 +157,45 @@ describe('pagina dello stand — i due moduli prodotto', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Annulla' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
+
+describe('pagina dello stand — riordinamento postazioni', () => {
+  beforeEach(() => {
+    created.length = 0
+    stationItems.length = 0
+    /* Array grezzo in ordine di creazione, diverso da `sequenceOrder`:
+       e' esattamente il caso in cui il riordino si rompeva. */
+    stationItems.push(
+      { id: 'stB', name: 'Banco B', sequenceOrder: 2 },
+      { id: 'stC', name: 'Banco C', sequenceOrder: 3 },
+      { id: 'stA', name: 'Banco A', sequenceOrder: 1 },
+    )
+  })
+
+  it('sposta la postazione nell\'ordine visibile, non in quello di creazione', async () => {
+    renderPage('evt1')
+    await screen.findByRole('heading', { name: "Panino d'Oro", level: 1 })
+
+    const names = screen.getAllByRole('link')
+      .filter((el) => el.getAttribute('href')?.includes('/orders/station/'))
+      .map((el) => el.textContent)
+    expect(names).toEqual(['Banco A', 'Banco B', 'Banco C'])
+
+    /* "Sposta giù" sul primo elemento visibile (Banco A): deve scambiarsi
+       con Banco B, non con l'elemento che segue nell'array non ordinato. */
+    await userEvent.click(screen.getAllByTitle('Sposta giù')[0]!)
+
+    await waitFor(() => {
+      const call = created.find((c) => c.path === '/stations/reorder')
+      expect(call).toBeDefined()
+      expect(call!.body).toEqual({
+        items: [
+          { stationId: 'stB', sequenceOrder: 1 },
+          { stationId: 'stA', sequenceOrder: 2 },
+          { stationId: 'stC', sequenceOrder: 3 },
+        ],
+      })
+    })
   })
 })

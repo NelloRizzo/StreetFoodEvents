@@ -193,10 +193,14 @@ export function StandDetailPage() {
   }
 
   const moveStation = async (index: number, direction: -1 | 1) => {
+    /* `index` arriva dalla lista ordinata (`sortedStations`), non dall'array
+       grezzo `stations` (ordine di creazione): mescolarli riscriveva
+       `sequenceOrder` nell'ordine sbagliato e annullava i riordini precedenti. */
+    const list = sortedStations
     const target = index + direction
-    if (target < 0 || target >= stations.length) return
+    if (target < 0 || target >= list.length) return
 
-    const next = [...stations]
+    const next = [...list]
     const [moving] = next.splice(index, 1)
     next.splice(target, 0, moving)
 
