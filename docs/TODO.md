@@ -2,7 +2,9 @@
 _(ogni voce è separata dalle altre con una riga bianca)_
 
 ## Bug riscontrati in questa sessione
-- _(nessun bug aperto: vedi CHANGELOG.md)_
+- [Media] A seguito delle modifiche sulla sicurezza, non riesco più a fare confronti tra eventi
+- [Media] Il riordinamento delle postazioni non funziona
+- [Media] Quando duplico un prodotto l'immagine resta collegata ad uno dei due e quando cambio l'immagine di uno, l'altro non trova l'immagine
 
 ## In corso
 
@@ -10,6 +12,10 @@ _(ogni voce è separata dalle altre con una riga bianca)_
 
 ## Note del supervisore
 _(Note ricevute dal supervisore. Ogni nota va analizzata e risolta: implementazione + registrazione in CHANGELOG, oppure decisione esplicita documentata qui. Priorità tra parentesi quadre.)_
+
+- [Bassa] La fase di wakeup del backend deve essere evidenziata attraverso un'icona di caricamento (login e caricamento eventi in home)
+
+- [Media] I prodotti di uno stand possono prevedere la riassegnazione della postazione dopo l'inserimento in menu
 
 - [Bassa] **PWA icona vecchia**: la PWA presenta ancora la vecchia icona SVG anziché la nuova. Verificare asset in `frontend/public` + `vite.customer.config.ts` manifest/icons e cache PWA.
 
