@@ -266,9 +266,10 @@ describe('Sync API', () => {
     it('rifiuta e segnala gli ordini registrati dopo la chiusura dell\'evento', async () => {
         app = createTestApp();
         const { event, stand } = await seedEventWithStand();
-        /* Chiusura dell'evento: il fixture sta nel 2099, quindi un ordine "di
-           ieri" è certamente dopo. */
-        const orderedAt = new Date(new Date(event.endDate).getTime() + 60 * 60 * 1000).toISOString();
+        /* Chiusura dell'evento: `endDate` è mezzanotte UTC dell'ultimo giorno,
+           quindi la chiusura è a fine giornata UTC; +25h è il giorno dopo e
+           cade certamente oltre la chiusura. */
+        const orderedAt = new Date(new Date(event.endDate).getTime() + 25 * 60 * 60 * 1000).toISOString();
         const payload = orderPayload({ eventId: event._id.toString(), standId: stand._id.toString(), orderedAt });
 
         const res = await request(app)
@@ -318,6 +319,30 @@ describe('Sync API', () => {
         expect(saved).not.toHaveProperty('orderedAt');
     });
 
+    it('accetta gli ordini dell\'ultimo giorno dopo mezzanotte UTC (endDate date-only del form)', async () => {
+        app = createTestApp();
+        const { event, stand } = await seedEventWithStand();
+        /* endDate = 2099-06-07T00:00:00.000Z (date-only del form). Un ordine
+           delle 22:30 UTC del 7 giugno (00:30 locali del giorno dopo) è ancora
+           nell'ultimo giorno dell'evento: non deve essere scambiato per
+           event_closed e perso al push. */
+        const orderedAt = new Date(new Date(event.endDate).getTime() + 22.5 * 3600 * 1000).toISOString();
+        const payload = orderPayload({ eventId: event._id.toString(), standId: stand._id.toString(), orderedAt });
+
+        const res = await request(app)
+            .post('/api/sync/push')
+            .set(TOKEN)
+            .set(PWD)
+            .send({ standId: stand._id.toString(), orders: [payload] });
+
+        expect(res.status).toBe(200);
+        expect(res.body.rejected).toEqual([]);
+        expect(res.body.results.orders).toBe(1);
+        const saved = await OrderModel.findById(payload._id).lean();
+        expect(saved).not.toBeNull();
+        expect(new Date(saved!.createdAt).toISOString()).toBe(orderedAt);
+    });
+
     it('non rifiuta un ordine senza orologio (dato mancante, non colpa dell\'ordine)', async () => {
         app = createTestApp();
         const { event, stand } = await seedEventWithStand();
@@ -338,7 +363,7 @@ describe('Sync API', () => {
     it('un ordine rifiutato non blocca gli altri della stessa sincronizzazione', async () => {
         app = createTestApp();
         const { event, stand } = await seedEventWithStand();
-        const afterClose = new Date(new Date(event.endDate).getTime() + 3600 * 1000).toISOString();
+        const afterClose = new Date(new Date(event.endDate).getTime() + 25 * 3600 * 1000).toISOString();
         const inside = new Date(new Date(event.endDate).getTime() - 3600 * 1000).toISOString();
         const rejectedOrder = orderPayload({ eventId: event._id.toString(), standId: stand._id.toString(), orderedAt: afterClose });
         const goodOrder = orderPayload({ eventId: event._id.toString(), standId: stand._id.toString(), orderedAt: inside });

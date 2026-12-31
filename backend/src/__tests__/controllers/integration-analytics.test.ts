@@ -1027,7 +1027,13 @@ describe('Integration — Confronto eventi', () => {
 
         await order(eventA._id, standA._id, stationA._id, epA._id, new Date('2026-07-10T14:00:00.000Z'));
         await order(eventA._id, standA._id, stationA._id, epA._id, new Date('2026-07-12T14:00:00.000Z'));
-        await order(eventB._id, standB._id, stationB._id, epB._id, new Date('2026-08-01T14:00:00.000Z'));
+        /* Ordine a fine giornata UTC dell'ultimo giorno (22:30Z): con endDate
+           date-only (mezzanotte UTC) e finestra calcolata in ora locale server
+           questo finiva escluso e il confronto restituiva 0. */
+        await order(eventB._id, standB._id, stationB._id, epB._id, new Date('2026-08-01T22:30:00.000Z'));
+        /* Giorno successivo: fuori finestra anche lato `to` (confine superiore
+           non deve sforare sul giorno dopo). */
+        await order(eventB._id, standB._id, stationB._id, epB._id, new Date('2026-08-02T00:30:00.000Z'));
 
         const compare = await request(app)
             .get(`/api/events/compare?ids=${eventA._id.toString()},${eventB._id.toString()}`)

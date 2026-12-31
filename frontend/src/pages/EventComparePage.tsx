@@ -41,6 +41,7 @@ type CompareEvent = {
       grossEuro: number
       remainingEarnedCredits: number
       standsNeverSettled: number
+      settlementCount: number
     }
   }
 }
@@ -94,6 +95,21 @@ function fmtSeconds(seconds: number | null): string {
   return rest === 0 ? `${minutes}'` : `${minutes}'${rest}"`
 }
 
+function formatPeriod(e: CompareEvent): string {
+  return `${new Date(e.window.from).toLocaleDateString('it-IT')} – ${new Date(e.window.to).toLocaleDateString('it-IT')}`
+}
+
+/* Un evento senza ordini/liquidazioni registrati nel cloud mostra zeri
+   legittimi, ma a colpo d'occhio sembra un bug del confronto: va dichiarato. */
+function hasNoRecordedActivity(e: CompareEvent): boolean {
+  return (
+    e.totals.orders === 0 &&
+    e.totals.giftOrders === 0 &&
+    e.totals.cancelledOrders === 0 &&
+    e.totals.settlements.settlementCount === 0
+  )
+}
+
 export function EventComparePage() {
   const [events, setEvents] = useState<EventOption[]>([])
   const [a, setA] = useState('')
@@ -141,7 +157,7 @@ export function EventComparePage() {
 
   const rows: { label: string; get: (e: CompareEvent) => string }[] = data
     ? [
-        { label: 'Periodo', get: (e) => `${new Date(e.window.from).toLocaleDateString('it-IT')} – ${new Date(e.window.to).toLocaleDateString('it-IT')}` },
+        { label: 'Periodo', get: (e) => formatPeriod(e) },
         { label: 'Fatturato', get: (e) => `${fmt(e.totals.revenue / (e.exchangeRate || 1))} €${ticketSuffix(e, e.totals.revenue)}` },
         { label: 'Fatturato da ordini', get: (e) => `${fmt(e.totals.orderRevenue / (e.exchangeRate || 1))} €${ticketSuffix(e, e.totals.orderRevenue)}` },
         { label: 'Fatturato da liquidazioni', get: (e) => `${fmt((e.totals.revenue - e.totals.orderRevenue) / (e.exchangeRate || 1))} €${ticketSuffix(e, e.totals.revenue - e.totals.orderRevenue)}` },
@@ -218,6 +234,16 @@ export function EventComparePage() {
         </div>
 
         {error && <p className={styles.empty}>{error}</p>}
+
+        {data && data.some(hasNoRecordedActivity) && (
+          <div className={styles.emptyEventNotice} role="status">
+            {data.filter(hasNoRecordedActivity).map((e) => (
+              <p key={e.eventId}>
+                <strong>{e.eventName}</strong>: nessun ordine né liquidazione risulta registrato nel database cloud nel periodo {formatPeriod(e)}. Gli zeri della colonna riflettono i dati presenti in archivio, non un filtro sull'evento attivo: se le vendite di questo evento non sono state registrate o sincronizzate nel cloud, non compaiono nei totali.
+              </p>
+            ))}
+          </div>
+        )}
 
         {data && (
           <div className={styles.card}>

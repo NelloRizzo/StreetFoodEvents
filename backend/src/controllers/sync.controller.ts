@@ -12,6 +12,7 @@ import { OrderModel } from '../models/order.model';
 import { ProductModel } from '../models/product.model';
 import { StandModel } from '../models/stand.model';
 import { StationModel } from '../models/station.model';
+import { eventCloseBoundary } from '../utils/date-window';
 
 function isValidObjectId(value: unknown): value is string {
     return typeof value === 'string' && Types.ObjectId.isValid(value);
@@ -321,18 +322,24 @@ function readOrderedAt(incoming: Record<string, unknown>): Date | null {
 /**
  * L'ordine è stato preso dopo la chiusura dell'evento?
  *
- * Il confronto è con `Event.endDate` così com'è, non con la fine giornata
- * dell'evento: `endDate` è l'orologio di chiusura dichiarato, ed è quello con
- * cui l'operatore ragiona. Manca `orderedAt` o l'evento non è caricabile?
- * Allora non si può provare nulla e si accetta (il controllo non deve
- * bloccare la sincronizzazione per un dato mancante).
+ * La chiusura è `eventCloseBoundary(endDate)` (fine giornata UTC quando
+ * `endDate` è la mezzanotte date-only del form), la stessa finestra usata da
+ * `resolveDateWindow` nei report e nel confronto eventi: prima il sync
+ * rifiutava come `event_closed` ordini che i report contano dentro il periodo
+ * (tutto l'ultimo giorno dopo le 00:00 UTC / le 02:00 locali, cioè l'intera
+ * serata conclusiva e su un evento di un giorno quasi tutte le vendite).
+ * Manca `orderedAt` o l'evento non è caricabile? Allora non si può provare
+ * nulla e si accetta (il controllo non deve bloccare la sincronizzazione per
+ * un dato mancante).
  */
 function isOrderAfterEventEnd(
     orderedAt: Date | null,
     event: { endDate?: Date | null } | undefined
 ): boolean {
     if (!orderedAt || !event?.endDate) return false;
-    return orderedAt.getTime() > new Date(event.endDate).getTime();
+    const end = event.endDate instanceof Date ? event.endDate : new Date(event.endDate);
+    if (Number.isNaN(end.getTime())) return false;
+    return orderedAt.getTime() > eventCloseBoundary(end).getTime();
 }
 
 function sanitizeDoc(doc: Record<string, unknown>): Record<string, unknown> {
